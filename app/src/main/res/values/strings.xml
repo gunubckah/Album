@@ -1,3 +1,27 @@
 <resources>
     <string name="app_name">Album</string>
+    <string name="tab_albums">相册</string>
+    <string name="tab_timeline">时间线</string>
+    <string name="tab_search">搜索</string>
+    <string name="tab_settings">设置</string>
+    <string name="permission_required_title">需要存储权限</string>
+    <string name="permission_required_message">Album 需要访问您设备上的照片和视频，请授予存储权限以继续使用。</string>
+    <string name="grant_permission">授予权限</string>
+    <string name="open_settings">前往设置</string>
+    <string name="no_albums">暂无相册</string>
+    <string name="no_media">暂无媒体文件</string>
+    <string name="no_results">未找到匹配的文件</string>
+    <string name="search_hint">搜索文件名</string>
+    <string name="delete">删除</string>
+    <string name="share">分享</string>
+    <string name="details">详情</string>
+    <string name="trash">回收站</string>
+    <string name="settings">设置</string>
+    <string name="theme">主题</string>
+    <string name="theme_system">跟随系统</string>
+    <string name="theme_light">浅色模式</string>
+    <string name="theme_dark">深色模式</string>
+    <string name="grid_columns">网格列数</string>
+    <string name="selected_count">已选 %d 项</string>
+    <string name="items_count">%d 项</string>
 </resources>
