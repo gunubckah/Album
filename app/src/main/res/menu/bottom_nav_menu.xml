@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:id="@+id/albumListFragment"
+        android:icon="@android:drawable/ic_menu_gallery"
+        android:title="相册" />
+    <item
+        android:id="@+id/timelineFragment"
+        android:icon="@android:drawable/ic_menu_recent_history"
+        android:title="时间线" />
+    <item
+        android:id="@+id/searchFragment"
+        android:icon="@android:drawable/ic_menu_search"
+        android:title="搜索" />
+    <item
+        android:id="@+id/settingsFragment"
+        android:icon="@android:drawable/ic_menu_preferences"
+        android:title="设置" />
+</menu>

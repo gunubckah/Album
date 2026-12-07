@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="utf-8"?>
+<navigation xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/nav_graph"
+    app:startDestination="@id/albumListFragment">
+
+    <fragment
+        android:id="@+id/albumListFragment"
+        android:name="com.hongshengli.album.ui.album.AlbumListFragment"
+        android:label="相册"
+        tools:layout="@layout/fragment_album_list">
+        <action
+            android:id="@+id/action_album_to_media_grid"
+            app:destination="@id/mediaGridFragment" />
+    </fragment>
+
+    <fragment
+        android:id="@+id/timelineFragment"
+        android:name="com.hongshengli.album.ui.timeline.TimelineFragment"
+        android:label="时间线"
+        tools:layout="@layout/fragment_timeline">
+        <action
+            android:id="@+id/action_timeline_to_viewer"
+            app:destination="@id/imageViewerFragment" />
+    </fragment>
+
+    <fragment
+        android:id="@+id/searchFragment"
+        android:name="com.hongshengli.album.ui.search.SearchFragment"
+        android:label="搜索"
+        tools:layout="@layout/fragment_search">
+        <action
+            android:id="@+id/action_search_to_viewer"
+            app:destination="@id/imageViewerFragment" />
+    </fragment>
+
+    <fragment
+        android:id="@+id/settingsFragment"
+        android:name="com.hongshengli.album.ui.settings.SettingsFragment"
+        android:label="设置"
+        tools:layout="@layout/fragment_settings">
+        <action
+            android:id="@+id/action_settings_to_trash"
+            app:destination="@id/trashFragment" />
+    </fragment>
+
+    <fragment
+        android:id="@+id/mediaGridFragment"
+        android:name="com.hongshengli.album.ui.media.MediaGridFragment"
+        android:label=""
+        tools:layout="@layout/fragment_media_grid">
+        <argument
+            android:name="bucketId"
+            app:argType="long"
+            android:defaultValue="-1L" />
+        <argument
+            android:name="albumName"
+            app:argType="string"
+            android:defaultValue="" />
+        <action
+            android:id="@+id/action_media_grid_to_viewer"
+            app:destination="@id/imageViewerFragment" />
+    </fragment>
+
+    <fragment
+        android:id="@+id/imageViewerFragment"
+        android:name="com.hongshengli.album.ui.viewer.ImageViewerFragment"
+        android:label=""
+        tools:layout="@layout/fragment_image_viewer">
+        <argument
+            android:name="startIndex"
+            app:argType="integer"
+            android:defaultValue="0" />
+    </fragment>
+
+    <fragment
+        android:id="@+id/trashFragment"
+        android:name="com.hongshengli.album.ui.trash.TrashFragment"
+        android:label="回收站" />
+
+</navigation>

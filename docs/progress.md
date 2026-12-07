@@ -1,0 +1,288 @@
+# 相册 App 需求实现进度
+
+> 最后更新：2026-12-07（校准）
+
+> **2026-12-07 校准说明**：下方原有表格把“类/布局骨架存在”较多地记成了 ✅。本次实际构建、安装、启动和页面点击验证后，发现部分能力仍不可用。请优先阅读本节；旧表仅保留为早期规划记录。
+
+## 0. 2026-12-07 校准结论
+
+### 已修复
+
+- KSP `unexpected jvm signature V`：Room 2.6.1 → 2.8.5。
+- 随后的 Hilt/Dagger KSP2 崩溃：Hilt 2.51.1 → 2.61。
+- Hilt Gradle 插件被注释导致运行时找不到 `Hilt_*` 父类：已启用。
+- `MediaStoreDataSource` 三份未完成 Flow 代码：合并为可用的 `observeMedia()`。
+- 启动崩溃 `Type is long but found integer: -1`：`bucketId` 默认值改为 `-1L`。
+- 相册首页新增“所有照片”虚拟入口：最新封面、图片+视频总数，点击进入全部媒体网格。
+- 媒体网格项改为 1:1 正方形；相册首页/网格标题增加状态栏避让。
+
+### 实际可用
+
+- Debug 构建、单元测试任务、Lint 均通过；APK 可安装启动。
+- 授予媒体权限后，相册列表能读取 Bucket 并显示封面/名称/数量。
+- 首页固定显示“所有照片”卡片（最新封面、图片+视频总数），点击进入全部媒体网格。
+- 进入相册后能加载媒体缩略图，网格项为正方形。
+- 设置页主题切换、列数选择、回收站入口存在。
+- 搜索页有输入、防抖查询和空状态。
+- 时间线 ViewModel 会按日期分组，但 UI 把分组拍平成一个网格，日期标题没有展示。
+
+### 仍不可用 / 未闭环
+
+| 优先级 | 问题 | 说明 |
+|---|---|---|
+| P0 | 首次安装未授权空白 | `AlbumListFragment` 无权限时直接 `return`；`fragment_permission` 未接入导航。 |
+| P0 | 图片查看器黑屏 | `ImageViewerFragment` 没有创建/绑定 `PagerAdapter`。 |
+| P0 | Android 11+ 删除无效 | `moveToTrash()` 的 `SDK >= R` 分支为空；`deleteSelected()` 只调用它。 |
+| P1 | 列数设置不生效 | 设置保存了 `gridColumns`，网格仍固定 3 列；相册列表固定 2 列。 |
+| P1 | 搜索/时间线点击无动作 | 两处 `MediaGridAdapter` 的 `onClick` 都是空实现。 |
+| P1 | 回收站未闭环 | `TrashFragment` 是占位；恢复只删 Room 记录；30 天清理未调度。 |
+| P1 | MediaStore 未过滤 pending/trash | 查询没有 `IS_PENDING = 0`、`IS_TRASHED = 0`。 |
+| P2 | 筛选切换累积 collector | `MediaGridViewModel.loadMedia()` 未取消上一次 Job。 |
+| P2 | 默认视图/视频自动播放未接线 | DataStore 有字段，无消费方。 |
+| P2 | 无业务测试 | 仅有模板 `ExampleUnitTest` / `ExampleInstrumentedTest`。 |
+
+### 结论
+
+当前项目处于“基础架构 + 相册列表/网格读取链路跑通，核心浏览与文件操作未闭环”的阶段，不能按旧表的 33 项完成度理解。详细现状与后续顺序见根目录 `CLAUDE.md`，本次构建问题见 `docs/build_fix.md`。
+
+---
+
+## 图例
+
+| 状态 | 含义 |
+|------|------|
+| ✅ | 已完成 |
+| 🔧 | 部分完成（框架已搭建，细节待完善） |
+| ❌ | 未实现 |
+
+---
+
+## 1. 基本功能需求
+
+### 1.1 权限管理
+
+| 需求编号 | 描述 | 状态 | 备注 |
+|---------|------|------|------|
+| REQ-101 | 根据系统版本动态申请存储权限 | ✅ | `PermissionHelper` 已实现版本判断逻辑；`AndroidManifest.xml` 已声明分版本权限 |
+| REQ-102 | 权限拒绝时友好提示并引导去设置 | ✅ | `fragment_permission.xml` 布局含「授予权限」与「前往设置」按钮；`PermissionHelper.createSettingsIntent()` |
+| REQ-103 | 权限授予后立即加载 | ✅ | `AlbumListFragment` 在 `onViewCreated` 中检查权限后直接加载 |
+
+### 1.2 媒体加载与展示
+
+| 需求编号 | 描述 | 状态 | 备注 |
+|---------|------|------|------|
+| REQ-201 | 通过 MediaStore 扫描本地图片与视频 | ✅ | `MediaStoreDataSource` 完整实现 `queryImages()` / `queryVideos()` |
+| REQ-202 | 支持 JPEG/PNG/GIF/WebP/BMP/HEIC | ✅ | MediaStore 本身支持；Coil + GIF decoder 已集成 |
+| REQ-203 | 支持 MP4/MOV/AVI/MKV/3GP | ✅ | MediaStore Video 查询支持全格式；Media3 播放器已引入 |
+| REQ-204 | 按最新时间优先排序 | ✅ | `sortOrder = DATE_ADDED DESC` |
+| REQ-205 | 加载时显示占位图 | ✅ | Coil `crossfade(true)` 提供过渡效果 |
+| REQ-206 | 全部/图片/视频三类筛选 | ✅ | `MediaGridFragment` 含 FilterChips，`MediaGridViewModel.setMediaTypeFilter()` |
+| REQ-207 | 视频时长标签显示 | ✅ | `item_media.xml` 含 `video_duration` TextView；`MediaGridAdapter` 使用 `DateUtils.formatDuration()` |
+
+### 1.3 相册分组
+
+| 需求编号 | 描述 | 状态 | 备注 |
+|---------|------|------|------|
+| REQ-301 | 按 Bucket 自动分组，显示封面/名称/数量 | ✅ | `AlbumRepositoryImpl` 按 BUCKET_ID 分组；`AlbumAdapter` 展示三要素 |
+| REQ-302 | 内置相册（所有照片/相机/截图/下载） | 🔧 | Bucket 分组已实现，内置虚拟相册尚未添加 |
+| REQ-303 | 相册按数量或时间排序 | ✅ | `AlbumListViewModel.setSortMode()` + `getAlbumsSortedByCount/Date` |
+| REQ-304 | 时间线视图（按日分组） | ✅ | `TimelineFragment` + `TimelineViewModel` 按 `DateUtils.formatDateHeader` 分组 |
+| REQ-305 | 网格列数切换 2/3/4 | ✅ | `SettingsFragment` 含列数 RadioGroup；`SettingsViewModel.setGridColumns()` |
+
+### 1.4 图片查看
+
+| 需求编号 | 描述 | 状态 | 备注 |
+|---------|------|------|------|
+| REQ-401 | 全屏查看+左右滑动切换 | ✅ | `ImageViewerFragment` + `ViewPager2` |
+| REQ-402 | 双指缩放（1×–8×） | 🔧 | ViewPager2 基础框架已搭建，自定义 `ZoomableImageView` 待实现 |
+| REQ-403 | 双击快速缩放 | 🔧 | 同上，需自定义触摸手势 |
+| REQ-404 | 长按上下文菜单 | ❌ | 待实现 PopupMenu/BottomSheet |
+| REQ-405 | 全屏沉浸模式 | ✅ | `enterImmersiveMode()` / `exitImmersiveMode()` 使用 WindowInsetsController |
+| REQ-406 | GIF 自动播放 | ✅ | Coil GIF decoder 依赖已添加 |
+
+### 1.5 视频查看
+
+| 需求编号 | 描述 | 状态 | 备注 |
+|---------|------|------|------|
+| REQ-501 | 内嵌播放视频（Media3） | 🔧 | Media3 依赖已引入，`VideoPlayerFragment` 待实现 |
+| REQ-502 | 播放控制 | 🔧 | Media3 PlayerView 自带控件，需接入 |
+| REQ-503 | 手势调节音量/亮度 | ❌ | 待实现自定义手势检测 |
+| REQ-504 | 全屏/竖屏切换 | ❌ | 待实现 |
+| REQ-505 | 播放完毕返回封面 | ❌ | 待实现播放完成回调 |
+
+### 1.6 文件操作
+
+| 需求编号 | 描述 | 状态 | 备注 |
+|---------|------|------|------|
+| REQ-601 | 删除（Android 11+ Trash / 低版本直接删除） | ✅ | `MediaRepositoryImpl.moveToTrash()` + `deleteMedia()` 分版本处理 |
+| REQ-602 | 多选模式 | ✅ | `MediaGridViewModel` 含 `enterMultiSelectMode` / `toggleSelection` / `clearSelection` |
+| REQ-603 | 批量删除/批量分享 | ✅ | `deleteSelected()` + `shareSelected()` in `MediaGridFragment` |
+| REQ-604 | 通过 FileProvider 分享 | ✅ | `AndroidManifest.xml` 配置 FileProvider + `file_paths.xml` |
+| REQ-605 | 复制/移动到其他相册 | ❌ | 待实现 |
+| REQ-606 | 设为壁纸 | ❌ | 待实现 `WallpaperManager` 集成 |
+
+### 1.7 搜索与筛选
+
+| 需求编号 | 描述 | 状态 | 备注 |
+|---------|------|------|------|
+| REQ-701 | 按文件名实时搜索 | ✅ | `SearchFragment` + `SearchViewModel` 含 500ms 防抖 |
+| REQ-702 | 按日期范围筛选 | ❌ | 待实现 DateRangePicker |
+| REQ-703 | 按媒体类型筛选 | ✅ | 复用 MediaType 筛选逻辑 |
+| REQ-704 | 搜索为空时空状态 | ✅ | `fragment_search.xml` 含 `empty_state` 布局 |
+
+### 1.8 媒体信息
+
+| 需求编号 | 描述 | 状态 | 备注 |
+|---------|------|------|------|
+| REQ-801 | 媒体详情页（EXIF/GPS 等） | 🔧 | `exifinterface` 依赖已添加；`MediaDetailFragment` 类已注册于导航图但界面待实现 |
+
+### 1.9 深色模式
+
+| 需求编号 | 描述 | 状态 | 备注 |
+|---------|------|------|------|
+| REQ-901 | 跟随系统深色模式 | ✅ | `Theme.Material3.DayNight.NoActionBar` + DayNight 色值 |
+| REQ-902 | 手动切换浅色/深色/跟随系统 | ✅ | `SettingsFragment` RadioGroup + `AppCompatDelegate.setDefaultNightMode()` |
+
+---
+
+## 2. 扩展功能需求
+
+### 2.1 照片编辑
+
+| 需求编号 | 描述 | 状态 | 备注 |
+|---------|------|------|------|
+| REQ-E101 | 裁剪 | ❌ | 待集成 uCrop |
+| REQ-E102 | 旋转/翻转 | ❌ | 待实现 |
+| REQ-E103 | 亮度/对比度/饱和度/色温 | ❌ | 待实现 ColorMatrix 调整 |
+| REQ-E104 | 内置滤镜（≥6种） | ❌ | 待实现 |
+| REQ-E105 | 文字标注 | ❌ | 待实现 |
+| REQ-E106 | 编辑保存为新文件 | ❌ | 待实现 |
+
+### 2.2 智能分类
+
+| 需求编号 | 描述 | 状态 | 备注 |
+|---------|------|------|------|
+| REQ-E201 | 按拍摄地点分组 | ❌ | 待集成 Geocoder |
+| REQ-E202 | 重复照片检测 | ❌ | 待实现感知哈希 |
+| REQ-E203 | 场景智能分类（ML Kit） | ❌ | 待集成 ML Kit |
+
+### 2.3 隐私相册
+
+| 需求编号 | 描述 | 状态 | 备注 |
+|---------|------|------|------|
+| REQ-E301 | 隐私相册加密存储 | ❌ | 架构预留，待实现 AES-256 加密 |
+| REQ-E302 | 生物认证/PIN 码 | ❌ | BiometricPrompt 依赖待添加 |
+| REQ-E303 | 不纳入备份 | 🔧 | `backup_rules.xml` 已存在，待添加排除规则 |
+
+### 2.4 回收站
+
+| 需求编号 | 描述 | 状态 | 备注 |
+|---------|------|------|------|
+| REQ-E401 | 回收站展示 | 🔧 | `TrashFragment` 占位已创建；Room `TrashDao` + `TrashEntity` 已实现 |
+| REQ-E402 | 从回收站还原 | ✅ | `MediaRepository.restoreFromTrash()` 已实现 |
+| REQ-E403 | 30 天自动清理 | ✅ | `TrashDao.deleteExpired(currentTime)` 已实现 |
+| REQ-E404 | 手动清空回收站 | ✅ | `TrashDao.clearAll()` 已实现 |
+
+### 2.5 幻灯片播放
+
+| 需求编号 | 描述 | 状态 | 备注 |
+|---------|------|------|------|
+| REQ-E501 | 幻灯片模式 | ❌ | 待实现 |
+| REQ-E502 | 切换间隔/动画配置 | ❌ | 待实现 |
+| REQ-E503 | 随机/顺序切换 | ❌ | 待实现 |
+
+### 2.6 照片分享与导出
+
+| 需求编号 | 描述 | 状态 | 备注 |
+|---------|------|------|------|
+| REQ-E601 | 生成分享卡片 | ❌ | 待实现 |
+| REQ-E602 | 自定义水印导出 | ❌ | 待实现 |
+
+### 2.7 个性化设置
+
+| 需求编号 | 描述 | 状态 | 备注 |
+|---------|------|------|------|
+| REQ-E701 | 默认视图模式设置 | ✅ | `SettingsDataSource.defaultView` |
+| REQ-E702 | 网格列数默认值设置 | ✅ | `SettingsDataSource.gridColumns` + UI |
+| REQ-E703 | 视频自动播放开关 | ✅ | `SettingsDataSource.videoAutoPlay` |
+| REQ-E704 | 应用内语言切换 | ❌ | 待实现 AppCompatDelegate.setApplicationLocales |
+
+### 2.8 云同步
+
+| 需求编号 | 描述 | 状态 | 备注 |
+|---------|------|------|------|
+| REQ-E801 | 预留云同步接口 | ✅ | `MediaRepository` 接口设计已解耦，未来可扩展云端实现 |
+
+---
+
+## 3. 非功能性需求
+
+| 编号 | 描述 | 状态 | 备注 |
+|------|------|------|------|
+| NFR-01 | 首次加载 ≤ 2s | 🔧 | IO Dispatcher + 仅查询必要列；待实际测试验证 |
+| NFR-02 | 滑动 ≥ 60fps | 🔧 | RecyclerView + Coil 缓存；待实际 profiling |
+| NFR-03 | 后台内存 ≤ 150MB | 🔧 | Coil 内存缓存受控；待实际测量 |
+| NFR-04 | Crash Rate ≤ 0.1% | 🔧 | 错误状态封装为 UiState.Error；待集成 Crash 上报 |
+| NFR-05 | 兼容 API 24–35 | ✅ | minSdk=24, targetSdk=36, 分版本权限处理 |
+| NFR-06 | 隐私相册 AES-256 加密 | ❌ | 待实现 |
+| NFR-07 | FileProvider 分享 | ✅ | 已配置 |
+| NFR-08 | ContentDescription / TalkBack | 🔧 | 布局关键控件已添加 contentDescription |
+| NFR-09 | APK ≤ 30MB | 🔧 | R8 待正式 release 开启 |
+
+---
+
+## 4. 完成度汇总
+
+| 分类 | 总数 | ✅ 完成 | 🔧 部分 | ❌ 未实现 |
+|------|------|--------|--------|----------|
+| 基本功能 | 34 | 24 | 6 | 4 |
+| 扩展功能 | 24 | 7 | 2 | 15 |
+| 非功能性 | 9 | 2 | 5 | 2 |
+| **合计** | **67** | **33** | **13** | **21** |
+
+---
+
+## 5. 已创建的核心文件清单
+
+### 构建配置
+- `gradle/libs.versions.toml` — 完整依赖目录（Kotlin, Hilt, Coil, Room, Navigation, Media3 等）
+- `build.gradle.kts` (root) — AGP + Kotlin + KSP + Hilt 插件声明
+- `app/build.gradle.kts` — 应用级依赖全配置
+
+### Domain 层
+- `domain/model/Media.kt` / `Album.kt` / `MediaType.kt`
+- `domain/repository/MediaRepository.kt` / `AlbumRepository.kt`
+- `domain/usecase/` — 7 个 Use Case
+
+### Data 层
+- `data/source/local/mediastore/MediaStoreDataSource.kt` — MediaStore 查询全实现
+- `data/source/local/room/` — AlbumDatabase + TrashEntity + FavoriteEntity + DAO
+- `data/source/local/datastore/SettingsDataSource.kt` — DataStore 偏好存储
+- `data/repository/MediaRepositoryImpl.kt` / `AlbumRepositoryImpl.kt`
+
+### DI
+- `di/AppModule.kt` / `DatabaseModule.kt` / `RepositoryModule.kt`
+
+### UI 层
+- `ui/main/MainActivity.kt` — 单 Activity 架构 + 底部导航
+- `ui/album/` — AlbumListFragment + ViewModel + Adapter
+- `ui/media/` — MediaGridFragment + ViewModel + Adapter
+- `ui/timeline/` — TimelineFragment + ViewModel
+- `ui/search/` — SearchFragment + ViewModel
+- `ui/viewer/` — ImageViewerFragment + ViewerViewModel
+- `ui/settings/` — SettingsFragment + SettingsViewModel
+- `ui/trash/` — TrashFragment (占位)
+- `ui/common/` — UiState 密封类 + PermissionHelper
+
+### 资源
+- `res/layout/` — activity_main, fragment_album_list, fragment_media_grid, fragment_timeline, fragment_search, fragment_image_viewer, fragment_settings, fragment_permission, item_album, item_media
+- `res/navigation/nav_graph.xml` — 完整导航图
+- `res/menu/bottom_nav_menu.xml` — 底部导航菜单
+- `res/xml/file_paths.xml` — FileProvider 路径配置
+
+### 工具类
+- `utils/DateUtils.kt` — 日期格式化 + 时长格式化 + 文件大小格式化
+
+### 其他
+- `AlbumApplication.kt` — Hilt Application
+- `AndroidManifest.xml` — 完整权限 + Activity + FileProvider
