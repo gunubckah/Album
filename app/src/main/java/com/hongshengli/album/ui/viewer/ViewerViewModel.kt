@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.hongshengli.album.domain.model.Album
 import com.hongshengli.album.domain.model.Media
 import com.hongshengli.album.domain.model.MediaType
+import com.hongshengli.album.domain.usecase.DeleteMediaUseCase
 import com.hongshengli.album.domain.usecase.GetMediaByAlbumUseCase
 import com.hongshengli.album.domain.usecase.GetMediaStreamUseCase
 import com.hongshengli.album.ui.common.UiState
@@ -21,6 +22,7 @@ import javax.inject.Inject
 class ViewerViewModel @Inject constructor(
     private val getMediaStreamUseCase: GetMediaStreamUseCase,
     private val getMediaByAlbumUseCase: GetMediaByAlbumUseCase,
+    private val deleteMediaUseCase: DeleteMediaUseCase,
     savedStateHandle: SavedStateHandle
 ) : ViewModel() {
 
@@ -75,5 +77,27 @@ class ViewerViewModel @Inject constructor(
     fun currentMedia(): Media? {
         val list = (_uiState.value as? UiState.Success)?.data ?: return null
         return list.getOrNull(_currentIndex.value)
+    }
+
+    suspend fun deleteMedia(media: Media): Result<Unit> {
+        return deleteMediaUseCase(media)
+    }
+
+    /**
+     * 删除成功后先从当前列表移除，避免等待 MediaStore 观察者回调期间仍显示已删照片。
+     * 删除的是当前页时，索引自动落到下一张；删除最后一张则回退到新的最后一张。
+     */
+    fun removeMedia(mediaId: Long) {
+        val current = (_uiState.value as? UiState.Success)?.data ?: return
+        val removedIndex = current.indexOfFirst { it.id == mediaId }
+        if (removedIndex < 0) return
+
+        val remaining = current.filterNot { it.id == mediaId }
+        _uiState.value = UiState.Success(remaining)
+        _currentIndex.value = if (remaining.isEmpty()) {
+            0
+        } else {
+            _currentIndex.value.coerceIn(0, remaining.lastIndex)
+        }
     }
 }

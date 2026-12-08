@@ -3,6 +3,7 @@ package com.hongshengli.album.data.repository
 import android.app.RecoverableSecurityException
 import android.content.ContentResolver
 import android.content.ContentUris
+import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import com.hongshengli.album.data.source.local.mediastore.MediaStoreDataSource
@@ -55,6 +56,19 @@ class MediaRepositoryImpl @Inject constructor(
                 }
             }
             Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun deleteMediaByUri(uri: Uri): Result<Unit> = withContext(Dispatchers.IO) {
+        try {
+            val deleted = contentResolver.delete(uri, null, null)
+            if (deleted > 0) {
+                Result.success(Unit)
+            } else {
+                Result.failure(IllegalStateException("没有删除任何文件"))
+            }
         } catch (e: Exception) {
             Result.failure(e)
         }

@@ -1,8 +1,39 @@
 # 相册 App 需求实现进度
 
-> 最后更新：2026-12-08（权限、返回空白、顶部避让、主题、预览页与相册卡片比例修复）
+> 最后更新：2026-12-08（权限、返回空白、顶部避让、主题、预览页、相册卡片比例与预览页操作菜单）
 
 > **2026-12-07 校准说明**：下方原有表格把“类/布局骨架存在”较多地记成了 ✅。本次实际构建、安装、启动和页面点击验证后，发现部分能力仍不可用。请优先阅读本节；旧表仅保留为早期规划记录。
+
+## 0.6 2026-12-08 预览页右上角操作菜单（分享 / 详情 / 删除）
+
+### 需求
+
+把原先位于预览页底部的分享、详情、删除，改为右上角竖向三点菜单，并让三个动作真实可用。
+
+### 修改
+
+- 删除 `fragment_image_viewer.xml` 底部 `bottom_bar` 和三个按钮，图片恢复全屏。
+- Toolbar 右侧新增 `btn_more`（56dp、白色竖向三点），点击展开页面内下拉面板 `menu_panel`；全屏透明 `menu_scrim` 负责点空白收起。
+- 菜单使用普通 `LinearLayout` + `bg_viewer_menu` 圆角背景，不再使用 `PopupMenu`/`MaterialCardView` elevation，避免弹窗关闭后的合成残影。
+- 分享：`ACTION_SEND` + `EXTRA_STREAM` + `ClipData` + 读权限，`createChooser` 拉起系统分享。
+- 详情：对话框展示文件名、类型、尺寸、大小、视频时长、拍摄/加入时间、相册、位置。
+- 删除：
+  - 二次确认；
+  - Android 11+ 使用 `MediaStore.createDeleteRequest` + `StartIntentSenderForResult`；
+  - Android 10 捕获 `RecoverableSecurityException` 走系统授权；
+  - 低版本 `ContentResolver.delete`；
+  - 删除后从 `ViewerViewModel` 当前列表移除并刷新 `1 / N`，最后一张删除后返回网格。
+- 新增 `MediaRepository.deleteMediaByUri()`、`DeleteMediaUseCase.invoke(media)`；`ViewerViewModel` 增加 `deleteMedia()` / `removeMedia()`。
+- 返回键在菜单展开时先收菜单；`onPause()`、`onDestroyView()`、`closeViewer()` 都会收起菜单。
+
+### 验证
+
+- `:app:assembleDebug`、`:app:testDebugUnitTest`、`:app:lintDebug` 均通过。
+- Pixel_4 / Android 16：菜单展开、详情对话框、系统分享面板、系统删除授权均正常；删除 `1 / 2` 后变 `1 / 1` 并停留预览，删除最后一张后返回网格空态。
+- 截图：`build/inline_menu_open.png`、`build/inline_menu_details_ok.png`、`build/inline_menu_share.png`、`build/inline_menu_delete_confirm.png`、`build/inline_menu_delete_system.png`。
+- 详细记录见 `docs/fix_viewer_actions.md`。
+
+---
 
 ## 0.5 2026-12-08 相册首页卡片连续返回后被拉长修复
 
@@ -250,7 +281,7 @@ Navigation 在页面往返时销毁 Fragment 的 View，但保留 Fragment 实�
 
 | 需求编号 | 描述 | 状态 | 备注 |
 |---------|------|------|------|
-| REQ-601 | 删除（Android 11+ Trash / 低版本直接删除） | ✅ | `MediaRepositoryImpl.moveToTrash()` + `deleteMedia()` 分版本处理 |
+| REQ-601 | 删除（Android 11+ Trash / 低版本直接删除） | 🔧 | 预览页单张删除已打通：Android 11+ 用 `createDeleteRequest` 系统授权，Android 10 捕获 `RecoverableSecurityException`，更低版本 `ContentResolver.delete`；网格批量删除仍走 `moveToTrash()`，系统 Trash 分支未实现 |
 | REQ-602 | 多选模式 | ✅ | `MediaGridViewModel` 含 `enterMultiSelectMode` / `toggleSelection` / `clearSelection` |
 | REQ-603 | 批量删除/批量分享 | ✅ | `deleteSelected()` + `shareSelected()` in `MediaGridFragment` |
 | REQ-604 | 通过 FileProvider 分享 | ✅ | `AndroidManifest.xml` 配置 FileProvider + `file_paths.xml` |

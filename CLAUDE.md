@@ -77,7 +77,7 @@ com.hongshengli.album
 3. `AlbumListFragment` 通过 `AlbumListViewModel` → `GetAlbumsUseCase` → `AlbumRepository` → `MediaStoreDataSource` 读取 MediaStore。
 4. 点击相册进入 `MediaGridFragment`，通过 `bucketId` 查询该 Bucket 的图片/视频。
 5. `MediaStoreDataSource.observeMedia()` 用 `ContentObserver` 监听 MediaStore，500ms 防抖后重新查询，查询在 IO 线程执行。
-6. 删除入口目前调用 `moveToTrash()`；Android 11+ 分支尚未真正调用系统 Trash API。
+6. 删除分两条链路：预览页单张删除已使用 `MediaStore.createDeleteRequest()`（Android 11+）或 `ContentResolver.delete`（低版本）；网格页批量删除仍走 `moveToTrash()`，其 Android 11+ 系统 Trash 分支尚未实现。
 
 ## 5. 当前真实进度（2026-12-08）
 
@@ -96,6 +96,7 @@ com.hongshengli.album
 - 深色模式切换不再闪烁：设置页程序化 `check()` 通过 `isSyncingThemeSelection` 屏蔽监听器，`applyTheme()` 跳过相同模式；`AlbumApplication` 启动时从 DataStore 恢复主题，进程重启后仍保持深色。
 - 点击相册能进入媒体网格，图片缩略图可加载。
 - 点击缩略图可进入照片预览页：图片正常显示，标题为 `1 / N`，打开时内容从 0.92 倍缩放到全屏，返回后网格页不空白。
+- 预览页右上角竖三点菜单可用：分享拉起系统分享面板，详情展示照片元数据，删除经二次确认和系统授权后从 MediaStore 移除并刷新 `1 / N`；删除最后一张后返回网格空态。
 - 设置页主题/列数/回收站入口布局存在。
 - 搜索页有输入框、防抖查询和空状态逻辑。
 - 时间线页有按日期分组逻辑。
@@ -109,7 +110,7 @@ com.hongshengli.album
 | P1 | ~~时间线/搜索顶部标题贴近状态栏~~ | 已于 2026-12-08 修复：两个 Fragment 补充 `applyTopSystemBarPadding()`，设置页同步处理；详见 `docs/fix_insets_dark_theme.md`。 |
 | P1 | ~~深色模式切换时整页闪烁~~ | 已于 2026-12-08 修复：屏蔽程序化 RadioGroup 选中回调，跳过相同夜间模式；Application 启动恢复持久化主题；详见 `docs/fix_insets_dark_theme.md`。 |
 | ~~P0~~ | ~~图片查看器没有图片/进入黑屏~~ | 已于 2026-12-08 修复：`ViewerViewModel` 按 `bucketId`/`mediaType` 查询媒体，`ViewerPagerAdapter` + Coil 显示每页；首帧用点击 URI 占位，图片内容做 0.92→1.0 缩放；详见 `docs/fix_viewer_zoom.md`。 |
-| P0 | Android 11+ 删除无效果 | `MediaRepositoryImpl.moveToTrash()` 的 `SDK >= R` 分支只有注释，没有 `createTrashRequest`；`deleteSelected()` 也只调用 `moveToTrash()`。 |
+| P0 | 网格批量删除在 Android 11+ 仍无效果 | `MediaRepositoryImpl.moveToTrash()` 的 `SDK >= R` 分支只有注释，没有 `createTrashRequest`；`deleteSelected()` 也只调用 `moveToTrash()`。预览页单张删除已单独打通，见第 13 节。 |
 | P1 | 网格列数设置未生效 | 设置页能保存 `gridColumns`，但 `MediaGridFragment` 固定使用 3 列，未读取设置。 |
 | P1 | 搜索/时间线点击无动作 | `SearchFragment` 的点击回调是空实现；时间线跳转参数也未完整绑定。 |
 | P1 | 删除/回收站未闭环 | `TrashFragment` 是占位文案；`restoreFromTrash()` 只删 Room 记录，未恢复 MediaStore 文件；30 天清理未接入定时任务。 |
@@ -143,7 +144,7 @@ Execution failed for task ':app:kspDebugKotlin'.
 ## 7. 后续建议顺序
 
 1. ~~接通首次启动权限流程~~：已完成，`AlbumListFragment` 首次无权限自动申请，拒绝后展示卡片/对话框，授权后原地刷新；后续只需按真机系统版本复测。
-2. ~~完成 `ImageViewerFragment` 基础预览~~：已补 `PagerAdapter`、Coil 加载、首帧占位和打开缩放；后续再做双指缩放/双击、视频播放、分享/详情/删除。
+2. ~~完成 `ImageViewerFragment` 基础预览~~：已补 `PagerAdapter`、Coil 加载、首帧占位、打开缩放，以及右上角分享/详情/删除；后续再做双指缩放/双击和视频播放。
 3. 将设置中的 2/3/4 列接入相册列表和媒体网格；网格项已统一为 1:1。
 4. 打通删除/回收站：Android 11+ `MediaStore.createTrashRequest`，低版本 Room 软删除；恢复和清空要同时处理文件与数据库。
 5. 补 MediaStore 查询过滤和分页，避免 pending/trash 混入。
@@ -272,3 +273,44 @@ if (!PermissionHelper.hasPermissions(requireContext())) {
 - Pixel_4 / Android 16：封面稳定 496×496，卡片 647px；走完“所有照片 → 预览 → 连续返回”并重复两轮，尺寸不变。
 - 截图：`build/album_card_fixed_after_back.png`、`build/album_card_fixed_repeat.png`；修复前见 `build/album_stretch_after_back.png`。
 - 详细记录见 `docs/fix_album_card_stretch.md`。
+
+## 13. 2026-12-08 预览页右上角操作菜单（分享 / 详情 / 删除）
+
+### 结构调整
+
+- `fragment_image_viewer.xml` 移除底部 `bottom_bar`、`btn_share`、`btn_info`、`btn_delete`，照片区域恢复全屏。
+- Toolbar 右侧新增 `btn_more`：56dp `ImageButton`、`@drawable/ic_more_vert`、白色 tint、`contentDescription="@string/viewer_more_actions"`。
+- 菜单改为页面内下拉面板，而不是 `PopupMenu`：
+  - `menu_scrim` 全屏透明，点击收起；
+  - `menu_panel` 位于 Toolbar 下方右对齐，168dp 宽、12dp 圆角、`@drawable/bg_viewer_menu` 背景；
+  - `menu_share` / `menu_details` / `menu_delete` 三个 48dp 行，删除使用 `?attr/colorError`。
+- 不使用 `MaterialCardView` elevation，减少模拟器在弹窗/阴影层关闭后的合成残影。
+
+### 交互
+
+- `btn_more` 展开/收起；面板 `alpha 0→1`、`translationY -8dp→0`，120ms。
+- 菜单展开时返回键先收菜单；`onPause()`、`onDestroyView()`、`closeViewer()` 均收起菜单。
+- 分享：`ACTION_SEND` + `EXTRA_STREAM` + `ClipData` + `FLAG_GRANT_READ_URI_PERMISSION`，`createChooser` 打开系统分享面板。
+- 详情：对话框展示文件名、类型、尺寸、大小、视频时长、拍摄时间、加入时间、所属相册、位置；`DATE_TAKEN` 兼容毫秒/秒。
+- 删除：
+  - 先二次确认；
+  - API 30+：`MediaStore.createDeleteRequest()` + `StartIntentSenderForResult`；
+  - API 29：捕获 `RecoverableSecurityException`，读取 `userAction.actionIntent.intentSender`；
+  - API 28 及以下：`ContentResolver.delete`；
+  - 删除成功后从 `ViewerViewModel` 当前列表移除，剩余非空刷新 `1 / N`，为空则关闭预览页返回网格。
+
+### 数据层
+
+- `MediaRepository.deleteMediaByUri(uri)`。
+- `MediaRepositoryImpl.deleteMediaByUri()` 检查删除行数，0 行返回失败。
+- `DeleteMediaUseCase.invoke(media: Media)`。
+- `ViewerViewModel.deleteMedia(media)` / `removeMedia(mediaId)`；索引按剩余列表收敛。
+
+### 验证
+
+- `:app:assembleDebug`、`:app:testDebugUnitTest`、`:app:lintDebug` 均通过。
+- Pixel_4 / Android 16：菜单展开正常；详情显示 `album_test_7.png`、`1080 × 2280`、`941.2 KB`、拍摄/加入时间、`AlbumTest`、位置未知；系统分享面板显示照片缩略图和可用目标；系统删除授权 “Allow Album to delete this photo?”；删除 `1 / 2` 后变 `1 / 1` 并停留预览；删除最后一张后返回网格空态。
+- 截图：`build/inline_menu_open.png`、`build/inline_menu_details_ok.png`、`build/inline_menu_share.png`、`build/inline_menu_delete_confirm.png`、`build/inline_menu_delete_system.png`。
+- 模拟器 `adb screencap` 在系统授权返回后可能残留菜单图像，`uiautomator dump` 已确认 `menu_panel` 为 `GONE`，点击残影不触发任何动作；属于模拟器截图/合成层问题，不是页面真实状态。
+- 详细记录见 `docs/fix_viewer_actions.md`。
+
