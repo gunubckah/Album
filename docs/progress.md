@@ -1,6 +1,6 @@
 # 相册 App 需求实现进度
 
-> 最后更新：2026-12-08（空白首页修复）
+> 最后更新：2026-12-08（权限循环与返回空白修复）
 
 > **2026-12-07 校准说明**：下方原有表格把“类/布局骨架存在”较多地记成了 ✅。本次实际构建、安装、启动和页面点击验证后，发现部分能力仍不可用。请优先阅读本节；旧表仅保留为早期规划记录。
 
@@ -27,6 +27,29 @@
 - `:app:assembleDebug`、`:app:testDebugUnitTest`、`:app:lintDebug` 均通过。
 - Pixel_4 / Android 16 验证：首次无权限自动弹系统面板；Allow all 后显示“所有照片 1 项”和“MyCamera 1 项”；拒绝后显示对话框和占位卡片；拒绝后切页再回相册只显示卡片，不重复弹系统框；系统设置撤销权限后返回显示“点击此处前往设置”，点击直接进入应用设置，不再循环弹框；重新授权后首页恢复；Allow limited access 选择 1 张照片后首页正常显示。
 - 详细记录见 `docs/fix_blank_home.md`。
+
+---
+
+## 0.2 2026-12-08 切换 Tab / 预览返回后首页空白修复
+
+### 现象
+
+首次进入相册、权限已授予时首页正常显示“所有照片”和“MyCamera”的封面与数量；但点击底部 Tab 往返，或进入“所有照片”→ 缩略图预览 → 连续返回首页后，正文变为空白，只剩标题和底部导航。
+
+### 根因
+
+Navigation 在页面往返时销毁 Fragment 的 View，但保留 Fragment 实例。`AlbumListFragment.contentInitialized` 是实例字段，`onDestroyView()` 没有重置它。返回时 `onViewCreated()` 调用 `setupContentIfNeeded()`，因标记仍为 `true` 直接返回，导致新的 `RecyclerView` 没有执行 `setupRecyclerView()` 和 `observeState()`：没有 adapter，也没有状态订阅，所以空白。ViewModel 中的数据仍在，但新 View 不再渲染。
+
+### 修复
+
+- `onDestroyView()` 中重置 `contentInitialized = false`，取消并置空 `stateJob`，确保下次创建 View 时重新绑定 adapter 和订阅。
+- 权限 launcher 回调增加 `_binding == null` 判断，权限面板回调落在已销毁 View 时直接跳过 UI 操作，避免空绑定访问。
+
+### 验证
+
+- `:app:assembleDebug`、`:app:testDebugUnitTest`、`:app:lintDebug` 均通过。
+- Pixel_4 / Android 16：启动首页正常；“时间线” ↔ “相册”往返后首页仍显示两个相册卡片；“所有照片” → 预览 → 返回网格 → 返回首页后仍正常显示。
+- 详细记录见 `docs/fix_home_blank_after_return.md`。
 
 ---
 
@@ -57,6 +80,7 @@
 | 优先级 | 问题 | 说明 |
 |---|---|---|
 | ~~P0~~ | ~~首次安装未授权空白~~ | 已于 2026-12-08 修复：首次无权限自动申请系统权限，拒绝后才展示占位卡片/对话框；见 `docs/fix_blank_home.md`。 |
+| ~~P0~~ | ~~切换 Tab / 预览返回后首页空白~~ | 已于 2026-12-08 修复：`onDestroyView()` 重置 `contentInitialized` 并取消 `stateJob`，View 重建后重新绑定；见 `docs/fix_home_blank_after_return.md`。 |
 | P0 | 图片查看器黑屏 | `ImageViewerFragment` 没有创建/绑定 `PagerAdapter`。 |
 | P0 | Android 11+ 删除无效 | `moveToTrash()` 的 `SDK >= R` 分支为空；`deleteSelected()` 只调用它。 |
 | P1 | 列数设置不生效 | 设置保存了 `gridColumns`，网格仍固定 3 列；相册列表固定 2 列。 |

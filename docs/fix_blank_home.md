@@ -146,3 +146,4 @@ Set-Location "D:\study\program\GitHub\Album"
 - 权限文案目前仅中文：只有 `values/strings.xml`，未建立 `values-en`，`AlbumListFragment` 中的卡片和对话框文案仍为硬编码；系统权限面板语言由系统控制，App 无法自定义。
 - 首页在“有权限但媒体库确实为空”时会走 `UiState.Empty`，显示“暂无相册”；这与本次“无权限空白”是两条不同路径。
 - 本次只修复首页权限链路，不改变图片查看器黑屏、Android 11+ 删除无效等既有缺口。
+- 页面往返（切换 Tab、预览返回）后的首页空白是另一个 View 生命周期问题，见 `docs/fix_home_blank_after_return.md`。

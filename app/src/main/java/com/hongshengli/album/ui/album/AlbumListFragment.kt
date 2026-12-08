@@ -48,14 +48,13 @@ class AlbumListFragment : Fragment() {
         ActivityResultContracts.RequestMultiplePermissions()
     ) {
         permissionRequestInFlight = false
-        if (isAdded) {
-            if (PermissionHelper.hasMediaAccess(requireContext())) {
-                permissionDialog?.dismiss()
-                setupContentIfNeeded()
-            } else {
-                showPermissionPlaceholder()
-                showPermissionDialog()
-            }
+        if (!isAdded || _binding == null) return@registerForActivityResult
+        if (PermissionHelper.hasMediaAccess(requireContext())) {
+            permissionDialog?.dismiss()
+            setupContentIfNeeded()
+        } else {
+            showPermissionPlaceholder()
+            showPermissionDialog()
         }
     }
 
@@ -262,6 +261,11 @@ class AlbumListFragment : Fragment() {
 
     override fun onDestroyView() {
         super.onDestroyView()
+        // Fragment 返回栈中会保留实例但销毁 View；下次 onViewCreated 必须重新绑定
+        // RecyclerView 和状态订阅，否则 contentInitialized 仍为 true，页面会空白。
+        contentInitialized = false
+        stateJob?.cancel()
+        stateJob = null
         permissionDialog?.dismiss()
         permissionDialog = null
         _binding = null

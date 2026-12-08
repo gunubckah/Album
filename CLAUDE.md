@@ -79,7 +79,7 @@ com.hongshengli.album
 5. `MediaStoreDataSource.observeMedia()` 用 `ContentObserver` 监听 MediaStore，500ms 防抖后重新查询，查询在 IO 线程执行。
 6. 删除入口目前调用 `moveToTrash()`；Android 11+ 分支尚未真正调用系统 Trash API。
 
-## 5. 当前真实进度（2026-12-07）
+## 5. 当前真实进度（2026-12-08）
 
 ### 已验证可用
 
@@ -91,6 +91,7 @@ com.hongshengli.album
 - 相册首页固定展示“所有照片”虚拟相册：封面取最新 Bucket 封面，数量为图片+视频总数；点击后以 `bucketId = -1` 打开全部媒体网格。
 - 相册首页和媒体网格页标题已做顶部系统栏避让；媒体网格项为 1:1 正方形。
 - 首次安装未授权时不再空白：进入相册自动拉起系统权限面板，用户拒绝后才展示授权卡片和对话框；Android 14 的“仅选择部分照片”也能进入首页并显示已选媒体。
+- 相册首页在 Tab 切换、进入预览后返回时不再空白：`AlbumListFragment.onDestroyView()` 重置 `contentInitialized` 并取消 `stateJob`，下次创建 View 时重新绑定 adapter 和状态订阅。
 - 点击相册能进入媒体网格，图片缩略图可加载。
 - 设置页主题/列数/回收站入口布局存在。
 - 搜索页有输入框、防抖查询和空状态逻辑。
@@ -101,6 +102,7 @@ com.hongshengli.album
 | 优先级 | 问题 | 现状 |
 |---|---|---|
 | P0 | ~~首次安装未授权时相册页空白~~ | 已于 2026-12-08 修复：无权限时先自动申请系统权限，拒绝后才展示授权卡片和对话框；详见 `docs/fix_blank_home.md`。 |
+| P0 | ~~切换 Tab 或预览返回后相册首页空白~~ | 已于 2026-12-08 修复：`onDestroyView()` 重置 `contentInitialized` 并取消 `stateJob`，View 重建后重新绑定 adapter/订阅；详见 `docs/fix_home_blank_after_return.md`。 |
 | P0 | 图片查看器没有图片 | `ImageViewerFragment` 未创建/绑定 `PagerAdapter`，只设置了关闭按钮和沉浸模式；进入后是黑屏。 |
 | P0 | Android 11+ 删除无效果 | `MediaRepositoryImpl.moveToTrash()` 的 `SDK >= R` 分支只有注释，没有 `createTrashRequest`；`deleteSelected()` 也只调用 `moveToTrash()`。 |
 | P1 | 网格列数设置未生效 | 设置页能保存 `gridColumns`，但 `MediaGridFragment` 固定使用 3 列，未读取设置。 |
