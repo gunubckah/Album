@@ -14,6 +14,7 @@ import androidx.navigation.fragment.findNavController
 import androidx.recyclerview.widget.GridLayoutManager
 import com.hongshengli.album.R
 import com.hongshengli.album.databinding.FragmentMediaGridBinding
+import com.hongshengli.album.domain.model.Album
 import com.hongshengli.album.domain.model.MediaType
 import com.hongshengli.album.ui.common.UiState
 import com.hongshengli.album.ui.common.applyTopSystemBarPadding
@@ -64,6 +65,12 @@ class MediaGridFragment : Fragment() {
                 } else {
                     val bundle = Bundle().apply {
                         putInt("startIndex", position)
+                        putLong(
+                            "bucketId",
+                            arguments?.getLong("bucketId") ?: Album.ALL_PHOTOS_ID
+                        )
+                        putString("mediaType", viewModel.mediaTypeFilter.value.name)
+                        putString("startUri", media.uri.toString())
                     }
                     findNavController().navigate(R.id.action_media_grid_to_viewer, bundle)
                 }

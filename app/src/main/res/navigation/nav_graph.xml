@@ -72,6 +72,18 @@
             android:name="startIndex"
             app:argType="integer"
             android:defaultValue="0" />
+        <argument
+            android:name="bucketId"
+            app:argType="long"
+            android:defaultValue="-1L" />
+        <argument
+            android:name="mediaType"
+            app:argType="string"
+            android:defaultValue="ALL" />
+        <argument
+            android:name="startUri"
+            app:argType="string"
+            android:defaultValue="" />
     </fragment>
 
     <fragment
@@ -80,3 +92,7 @@
         android:label="回收站" />
 
 </navigation>
+
+
+
+

@@ -1,8 +1,39 @@
 # 相册 App 需求实现进度
 
-> 最后更新：2026-12-08（权限、返回空白、顶部避让与主题修复）
+> 最后更新：2026-12-08（权限、返回空白、顶部避让、主题与预览页修复）
 
 > **2026-12-07 校准说明**：下方原有表格把“类/布局骨架存在”较多地记成了 ✅。本次实际构建、安装、启动和页面点击验证后，发现部分能力仍不可用。请优先阅读本节；旧表仅保留为早期规划记录。
+
+## 0.4 2026-12-08 照片预览页黑屏/闪烁与缩放转场修复
+
+### 现象
+
+点击网格缩略图进入照片预览页时整页变黑并持续黑屏，进入瞬间状态栏与页面切换叠加出现闪烁；预览页没有图片、没有标题计数。
+
+### 根因
+
+- `ImageViewerFragment` 没有创建/绑定 `PagerAdapter`，`ViewPager2` 没有任何页面，黑色背景直接表现为黑屏；
+- `ViewerViewModel` 没有查询 MediaStore，媒体列表为空；
+- `onViewCreated()` 立即进入沉浸模式，状态栏/导航栏与 Fragment 切换同时变化，叠成第二次视觉跳变；
+- 退出时 Toolbar 未先隐藏，会和网格页标题重叠。
+
+### 修复
+
+- `ViewerViewModel` 按 `bucketId`、`mediaType` 查询与网格一致的媒体列表；
+- 新增 `ViewerPagerAdapter`，每页用 Coil 加载图片，并在成功/失败时回调；
+- `MediaGridFragment` 传递 `startIndex`、`bucketId`、`mediaType`、`startUri`；
+- 预览页增加全屏 `preview_overlay`，先用点击项 URI 铺首帧，当前页解码完成后 180ms 淡出；
+- 只对图片内容做 `0.92 → 1.0`、260ms 的缩放，根布局保持纯黑，避免透出网格页；
+- Toolbar/底部栏补系统栏 inset；预览页图标改浅色，退出恢复；
+- 返回前先隐藏预览页工具栏，再 `navigateUp()`，避免两个标题重叠。
+
+### 验证
+
+- `:app:assembleDebug`、`:app:testDebugUnitTest`、`:app:lintDebug` 均通过。
+- Pixel_4 / Android 16：点击缩略图首帧即显示照片；5 倍动画速度下可见 0.92→1.0 缩放；预览页显示 `1 / 1` 且避开状态栏；返回网格无标题重叠、无空白。
+- 详细记录见 `docs/fix_viewer_zoom.md`。
+
+---
 
 ## 0. 2026-12-08 空白首页修复
 
@@ -109,7 +140,7 @@ Navigation 在页面往返时销毁 Fragment 的 View，但保留 Fragment 实�
 | ~~P0~~ | ~~切换 Tab / 预览返回后首页空白~~ | 已于 2026-12-08 修复：`onDestroyView()` 重置 `contentInitialized` 并取消 `stateJob`，View 重建后重新绑定；见 `docs/fix_home_blank_after_return.md`。 |
 | ~~P1~~ | ~~时间线/搜索顶部贴近状态栏~~ | 已于 2026-12-08 修复：补 `applyTopSystemBarPadding()`；见 `docs/fix_insets_dark_theme.md`。 |
 | ~~P1~~ | ~~深色模式切换整页闪烁~~ | 已于 2026-12-08 修复：屏蔽程序化 RadioGroup 回调、跳过相同夜间模式，并在 Application 启动恢复主题；见 `docs/fix_insets_dark_theme.md`。 |
-| P0 | 图片查看器黑屏 | `ImageViewerFragment` 没有创建/绑定 `PagerAdapter`。 |
+| ~~P0~~ | ~~图片查看器黑屏~~ | 已于 2026-12-08 修复：补齐 `ViewerViewModel` 查询、`ViewerPagerAdapter` 和 Coil 加载，并加首帧占位/缩放转场；见 `docs/fix_viewer_zoom.md`。 |
 | P0 | Android 11+ 删除无效 | `moveToTrash()` 的 `SDK >= R` 分支为空；`deleteSelected()` 只调用它。 |
 | P1 | 列数设置不生效 | 设置保存了 `gridColumns`，网格仍固定 3 列；相册列表固定 2 列。 |
 | P1 | 搜索/时间线点击无动作 | 两处 `MediaGridAdapter` 的 `onClick` 都是空实现。 |

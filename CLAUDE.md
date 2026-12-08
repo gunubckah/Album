@@ -95,6 +95,7 @@ com.hongshengli.album
 - 时间线、搜索、设置页已补 `applyTopSystemBarPadding()`，标题和搜索框不再贴状态栏。
 - 深色模式切换不再闪烁：设置页程序化 `check()` 通过 `isSyncingThemeSelection` 屏蔽监听器，`applyTheme()` 跳过相同模式；`AlbumApplication` 启动时从 DataStore 恢复主题，进程重启后仍保持深色。
 - 点击相册能进入媒体网格，图片缩略图可加载。
+- 点击缩略图可进入照片预览页：图片正常显示，标题为 `1 / N`，打开时内容从 0.92 倍缩放到全屏，返回后网格页不空白。
 - 设置页主题/列数/回收站入口布局存在。
 - 搜索页有输入框、防抖查询和空状态逻辑。
 - 时间线页有按日期分组逻辑。
@@ -107,7 +108,7 @@ com.hongshengli.album
 | P0 | ~~切换 Tab 或预览返回后相册首页空白~~ | 已于 2026-12-08 修复：`onDestroyView()` 重置 `contentInitialized` 并取消 `stateJob`，View 重建后重新绑定 adapter/订阅；详见 `docs/fix_home_blank_after_return.md`。 |
 | P1 | ~~时间线/搜索顶部标题贴近状态栏~~ | 已于 2026-12-08 修复：两个 Fragment 补充 `applyTopSystemBarPadding()`，设置页同步处理；详见 `docs/fix_insets_dark_theme.md`。 |
 | P1 | ~~深色模式切换时整页闪烁~~ | 已于 2026-12-08 修复：屏蔽程序化 RadioGroup 选中回调，跳过相同夜间模式；Application 启动恢复持久化主题；详见 `docs/fix_insets_dark_theme.md`。 |
-| P0 | 图片查看器没有图片 | `ImageViewerFragment` 未创建/绑定 `PagerAdapter`，只设置了关闭按钮和沉浸模式；进入后是黑屏。 |
+| ~~P0~~ | ~~图片查看器没有图片/进入黑屏~~ | 已于 2026-12-08 修复：`ViewerViewModel` 按 `bucketId`/`mediaType` 查询媒体，`ViewerPagerAdapter` + Coil 显示每页；首帧用点击 URI 占位，图片内容做 0.92→1.0 缩放；详见 `docs/fix_viewer_zoom.md`。 |
 | P0 | Android 11+ 删除无效果 | `MediaRepositoryImpl.moveToTrash()` 的 `SDK >= R` 分支只有注释，没有 `createTrashRequest`；`deleteSelected()` 也只调用 `moveToTrash()`。 |
 | P1 | 网格列数设置未生效 | 设置页能保存 `gridColumns`，但 `MediaGridFragment` 固定使用 3 列，未读取设置。 |
 | P1 | 搜索/时间线点击无动作 | `SearchFragment` 的点击回调是空实现；时间线跳转参数也未完整绑定。 |
@@ -142,7 +143,7 @@ Execution failed for task ':app:kspDebugKotlin'.
 ## 7. 后续建议顺序
 
 1. ~~接通首次启动权限流程~~：已完成，`AlbumListFragment` 首次无权限自动申请，拒绝后展示卡片/对话框，授权后原地刷新；后续只需按真机系统版本复测。
-2. 完成 `ImageViewerFragment`：PagerAdapter、左右滑动、Coil 加载、缩放/双击、沉浸模式退出。
+2. ~~完成 `ImageViewerFragment` 基础预览~~：已补 `PagerAdapter`、Coil 加载、首帧占位和打开缩放；后续再做双指缩放/双击、视频播放、分享/详情/删除。
 3. 将设置中的 2/3/4 列接入相册列表和媒体网格；网格项已统一为 1:1。
 4. 打通删除/回收站：Android 11+ `MediaStore.createTrashRequest`，低版本 Room 软删除；恢复和清空要同时处理文件与数据库。
 5. 补 MediaStore 查询过滤和分页，避免 pending/trash 混入。
@@ -226,3 +227,28 @@ if (!PermissionHelper.hasPermissions(requireContext())) {
 截图：`build/album_auto_permission_prompt.png`、`build/album_auto_permission_denied.png`、`build/album_auto_permission_card.png`、`build/album_auto_permission_granted.png`、`build/album_auto_permission_reentry.png`、`build/album_after_settings_revoke.png`、`build/album_revoke_permanent_card.png`、`build/album_revoke_open_settings.png`。
 
 详细记录见 `docs/fix_blank_home.md`。
+
+## 11. 2026-12-08 照片预览页黑屏/闪烁与缩放转场修复
+
+### 根因
+
+- `ImageViewerFragment` 只创建了 `ViewPager2`，没有 Adapter，也没有查询 MediaStore；页面只有黑色背景，因此进入后持续黑屏。
+- 原实现 `onViewCreated()` 立即进入沉浸模式，状态栏/导航栏显隐与 Fragment 切换叠加，形成额外视觉跳变。
+- 退出时预览页 Toolbar 未先隐藏，会和网格页标题同时绘制。
+
+### 实现
+
+- `ViewerViewModel` 注入 `GetMediaStreamUseCase` / `GetMediaByAlbumUseCase`，按导航参数 `bucketId`、`mediaType` 查询与网格一致的列表。
+- 新增 `ViewerPagerAdapter`：每页一个全屏 `ImageView`，Coil 加载，成功/失败回调 Fragment。
+- `MediaGridFragment` 点击缩略图时传 `startIndex`、`bucketId`、`mediaType`、`startUri`。
+- `fragment_image_viewer.xml` 增加 `preview_overlay`：先用 `startUri` 铺首帧，当前页解码完成后 180ms 交叉淡出；1200ms 兜底强制显示 Pager。
+- 只对 `preview_overlay` 和 `ViewPager2` 做 `0.92f → 1.0f`、260ms 缩放，根布局保持纯黑，避免缩放时透出下层网格。
+- Toolbar/底部栏补系统栏 inset，预览页强制浅色系统栏图标，退出恢复。
+- 返回前隐藏预览页 Toolbar/底部栏，再 `navigateUp()`，不叠加整页退场动画，避免标题重叠。
+
+### 验证
+
+- `:app:assembleDebug`、`:app:testDebugUnitTest`、`:app:lintDebug` 均通过。
+- Pixel_4 / Android 16：点击 `MyCamera` 缩略图首帧即显示照片；5 倍动画速度下可见缩放中间帧；预览页标题 `1 / 1` 避开状态栏；返回网格无标题重叠、无空白。
+- 截图：`build/viewer_zoom_final_open1.png`、`build/viewer_zoom_final_open3.png`、`build/viewer_zoom_final_back.png`、`build/viewer_zoom_slow1.png`；修复前黑屏对照 `build/viewer_before_open1.png`、`build/viewer_before_open3.png`。
+- 详细记录见 `docs/fix_viewer_zoom.md`。
