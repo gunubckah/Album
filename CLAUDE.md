@@ -349,3 +349,32 @@ Media3 的 `@UnstableApi` 在 Adapter 类内部用 `@OptIn(UnstableApi::class)` 
 - 测试片由静态截图生成，画面里的“照片详情”对话框是视频内容，不是 App UI。
 - 详细记录见 `docs/fix_video_player.md`。
 
+## 15. 2026-12-08 搜索结果打开预览并返回搜索页
+
+### 原因
+
+- `SearchFragment` 的 `MediaGridAdapter.onClick` 为空实现，点击结果没有导航。
+- 预览页默认按 `bucketId` 重新查询全部媒体，搜索结果直接复用 `startIndex` 会打开错误的照片。
+
+### 实现
+
+- `SearchFragment` 点击结果时收起输入法，`navigate(action_search_to_viewer)` 并传：
+  - `startIndex`；
+  - `startUri`；
+  - `searchQuery`。
+- `nav_graph.xml` 的 `imageViewerFragment` 新增 `searchQuery` 参数，默认空串。
+- `ViewerViewModel` 注入 `SearchMediaUseCase`；`searchQuery` 非空时按同一关键词加载列表，确保预览列表和搜索结果同源同序。
+- `ImageViewerFragment` 优先用 `startUri` 在列表中找到点击项，找不到才回退 `startIndex`。
+- 返回搜索页时：
+  - `SearchViewModel` 保留 `query` / `uiState`；
+  - `onViewCreated` 把关键词写回输入框；
+  - `lastScrollPosition` 在 `onDestroyView` 保存，首次 `submitList` 完成后恢复一次。
+
+### 验证
+
+- `:app:assembleDebug`、`:app:testDebugUnitTest`、`:app:lintDebug` 均通过。
+- Pixel_4 / Android 16：搜索 `png` 得到 4 张，点击第 3 张进入 `3 / 4`；返回后关键词 `png` 和 4 张结果仍在；点击第 1 张进入 `1 / 4`，再次返回状态保持。
+- 截图：`build/search_results_png.png`、`build/search_open_viewer.png`、`build/search_back_final.png`、`build/search_open_viewer_first.png`。
+- 预览页截图的菜单残影是模拟器合成层残留，`uiautomator dump` 无 `menu_panel`。
+- 详细记录见 `docs/fix_search_viewer_navigation.md`。
+

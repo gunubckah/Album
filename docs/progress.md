@@ -1,8 +1,40 @@
 # 相册 App 需求实现进度
 
-> 最后更新：2026-12-08（权限、返回空白、顶部避让、主题、预览页、相册卡片比例、预览页操作菜单与视频播放）
+> 最后更新：2026-12-08（权限、返回空白、顶部避让、主题、预览页、相册卡片比例、预览页操作菜单、视频播放与搜索预览）
 
 > **2026-12-07 校准说明**：下方原有表格把“类/布局骨架存在”较多地记成了 ✅。本次实际构建、安装、启动和页面点击验证后，发现部分能力仍不可用。请优先阅读本节；旧表仅保留为早期规划记录。
+
+## 0.8 2026-12-08 搜索结果打开预览并返回搜索页
+
+### 现象
+
+搜索页结果可以显示，但点击缩略图无反应；无法进入详情，也无法返回。
+
+### 原因
+
+- `SearchFragment` 的 `MediaGridAdapter.onClick` 是空实现。
+- 仅补导航仍会错位：预览页默认按 `bucketId` 重新查询全部媒体，`startIndex` 不是搜索结果中的位置。
+
+### 修改
+
+- `SearchFragment` 点击结果时收起输入法，导航 `action_search_to_viewer`，传 `startIndex`、`startUri`、`searchQuery`。
+- `nav_graph.xml` 的 `imageViewerFragment` 新增 `searchQuery` 参数。
+- `ViewerViewModel` 注入 `SearchMediaUseCase`；`searchQuery` 非空时按同一关键词加载列表，保证预览列表与搜索结果同源同序。
+- `ImageViewerFragment` 优先按 `startUri` 在列表中定位，找不到才回退 `startIndex`。
+- 返回搜索页时：
+  - `SearchViewModel` 保留 `query` 和结果；
+  - View 重建后把关键词写回输入框；
+  - `lastScrollPosition` 记录并恢复列表位置。
+
+### 验证
+
+- `:app:assembleDebug`、`:app:testDebugUnitTest`、`:app:lintDebug` 均通过。
+- Pixel_4 / Android 16：搜索 `png` 得到 4 张；点击第 3 张进入标题 `3 / 4`；返回后关键词 `png` 和 4 张结果仍在；点击第 1 张进入 `1 / 4`，再次返回搜索页状态保持。
+- 截图：`build/search_results_png.png`、`build/search_open_viewer.png`、`build/search_back_final.png`、`build/search_open_viewer_first.png`。
+- 预览页截图的菜单残影已由 `uiautomator dump` 确认为模拟器合成层残留，`menu_panel` 不存在。
+- 详细记录见 `docs/fix_search_viewer_navigation.md`。
+
+---
 
 ## 0.7 2026-12-08 视频预览自动播放与控制条
 
@@ -233,7 +265,8 @@ Navigation 在页面往返时销毁 Fragment 的 View，但保留 Fragment 实�
 | ~~P1~~ | ~~相册首页卡片连续返回后被拉长~~ | 已于 2026-12-08 修复：`item_album.xml` 改为 ConstraintLayout + 1:1 封面，移除 `height=0dp + weight=1`；见 `docs/fix_album_card_stretch.md`。 |
 | P0 | Android 11+ 删除无效 | `moveToTrash()` 的 `SDK >= R` 分支为空；`deleteSelected()` 只调用它。 |
 | P1 | 列数设置不生效 | 设置保存了 `gridColumns`，网格仍固定 3 列；相册列表固定 2 列。 |
-| P1 | 搜索/时间线点击无动作 | 两处 `MediaGridAdapter` 的 `onClick` 都是空实现。 |
+| ~~P1~~ | ~~搜索点击无动作~~ | 已于 2026-12-08 修复：搜索结果携带 `searchQuery` 进入预览，返回保持关键词/结果/滚动位置；见 `docs/fix_search_viewer_navigation.md`。 |
+| P1 | 时间线点击无动作 | `TimelineFragment` 的 `MediaGridAdapter.onClick` 仍是空实现。 |
 | P1 | 回收站未闭环 | `TrashFragment` 是占位；恢复只删 Room 记录；30 天清理未调度。 |
 | P1 | MediaStore 未过滤 pending/trash | 查询没有 `IS_PENDING = 0`、`IS_TRASHED = 0`。 |
 | P2 | 筛选切换累积 collector | `MediaGridViewModel.loadMedia()` 未取消上一次 Job。 |

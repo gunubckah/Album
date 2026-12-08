@@ -240,7 +240,9 @@ class ImageViewerFragment : Fragment() {
         binding.viewPager.adapter = adapter
         adapter.submitList(mediaList)
 
-        val target = viewModel.startIndex.coerceIn(0, mediaList.lastIndex)
+        val target = mediaList.indexOfFirst { it.uri == viewModel.startUri }
+            .takeIf { it >= 0 }
+            ?: viewModel.startIndex.coerceIn(0, mediaList.lastIndex)
         binding.viewPager.setCurrentItem(target, false)
         pagerAdapter?.setActivePosition(target)
         binding.viewPager.alpha = if (overlayDismissed) 1f else 0f

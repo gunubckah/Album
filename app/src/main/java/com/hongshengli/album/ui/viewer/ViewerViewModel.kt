@@ -10,6 +10,7 @@ import com.hongshengli.album.domain.model.MediaType
 import com.hongshengli.album.domain.usecase.DeleteMediaUseCase
 import com.hongshengli.album.domain.usecase.GetMediaByAlbumUseCase
 import com.hongshengli.album.domain.usecase.GetMediaStreamUseCase
+import com.hongshengli.album.domain.usecase.SearchMediaUseCase
 import com.hongshengli.album.ui.common.UiState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,6 +23,7 @@ import javax.inject.Inject
 class ViewerViewModel @Inject constructor(
     private val getMediaStreamUseCase: GetMediaStreamUseCase,
     private val getMediaByAlbumUseCase: GetMediaByAlbumUseCase,
+    private val searchMediaUseCase: SearchMediaUseCase,
     private val deleteMediaUseCase: DeleteMediaUseCase,
     savedStateHandle: SavedStateHandle
 ) : ViewModel() {
@@ -43,6 +45,13 @@ class ViewerViewModel @Inject constructor(
         ?.takeIf { it.isNotBlank() }
         ?.let(Uri::parse)
 
+    /**
+     * 从搜索结果进入时，预览列表必须复用同一搜索条件，
+     * 否则会出现“点了第 3 张却打开全部照片第 3 张”的错位。
+     */
+    private val searchQuery: String? = savedStateHandle.get<String>("searchQuery")
+        ?.takeIf { it.isNotBlank() }
+
     private val _uiState = MutableStateFlow<UiState<List<Media>>>(UiState.Loading)
     val uiState: StateFlow<UiState<List<Media>>> = _uiState
 
@@ -56,10 +65,10 @@ class ViewerViewModel @Inject constructor(
     private fun loadMedia() {
         viewModelScope.launch {
             _uiState.value = UiState.Loading
-            val flow = if (bucketId == Album.ALL_PHOTOS_ID) {
-                getMediaStreamUseCase(mediaType)
-            } else {
-                getMediaByAlbumUseCase(bucketId, mediaType)
+            val flow = when {
+                searchQuery != null -> searchMediaUseCase(searchQuery)
+                bucketId == Album.ALL_PHOTOS_ID -> getMediaStreamUseCase(mediaType)
+                else -> getMediaByAlbumUseCase(bucketId, mediaType)
             }
 
             flow.catch { error ->

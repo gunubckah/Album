@@ -84,6 +84,10 @@
             android:name="startUri"
             app:argType="string"
             android:defaultValue="" />
+        <argument
+            android:name="searchQuery"
+            app:argType="string"
+            android:defaultValue="" />
     </fragment>
 
     <fragment

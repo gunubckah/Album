@@ -27,6 +27,9 @@ class SearchViewModel @Inject constructor(
 
     private var searchJob: Job? = null
 
+    /** 返回搜索页时恢复上一次列表位置，避免总是跳回第一行。 */
+    var lastScrollPosition: Int = 0
+
     fun onQueryChanged(newQuery: String) {
         _query.value = newQuery
         searchJob?.cancel()
