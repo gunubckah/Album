@@ -129,6 +129,7 @@ class ImageViewerFragment : Fragment() {
             override fun onPageSelected(position: Int) {
                 viewModel.setCurrentIndex(position)
                 updateTitle(position)
+                pagerAdapter?.setActivePosition(position)
             }
         })
 
@@ -241,6 +242,7 @@ class ImageViewerFragment : Fragment() {
 
         val target = viewModel.startIndex.coerceIn(0, mediaList.lastIndex)
         binding.viewPager.setCurrentItem(target, false)
+        pagerAdapter?.setActivePosition(target)
         binding.viewPager.alpha = if (overlayDismissed) 1f else 0f
         updateTitle(target)
     }
@@ -255,6 +257,7 @@ class ImageViewerFragment : Fragment() {
         if (binding.viewPager.currentItem != target) {
             binding.viewPager.setCurrentItem(target, false)
         }
+        pagerAdapter?.setActivePosition(target)
         updateTitle(target)
     }
 
@@ -534,15 +537,22 @@ class ImageViewerFragment : Fragment() {
         _binding?.toolbar?.visibility = View.VISIBLE
     }
 
+    override fun onResume() {
+        super.onResume()
+        pagerAdapter?.setResumed(true)
+    }
+
     override fun onPause() {
         super.onPause()
         // 分享面板、系统删除授权等场景会先暂停当前页，
-        // 离开前收起菜单，避免回到页面时菜单仍停留在屏幕上。
+        // 离开前暂停视频并收起菜单，回到页面后再恢复自动播放。
+        pagerAdapter?.setResumed(false)
         dismissOverflowMenu()
     }
 
     override fun onDestroyView() {
         dismissOverflowMenu()
+        pagerAdapter?.releaseAll()
         if (isImmersive) {
             exitImmersiveMode()
         }

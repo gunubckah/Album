@@ -45,4 +45,7 @@
     <string name="viewer_delete_cancel">取消</string>
     <string name="viewer_delete_success">已删除</string>
     <string name="viewer_delete_failed">删除失败，请重试</string>
+    <string name="viewer_play">播放</string>
+    <string name="viewer_pause">暂停</string>
+    <string name="viewer_video_error">视频无法播放</string>
 </resources>

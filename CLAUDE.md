@@ -314,3 +314,38 @@ if (!PermissionHelper.hasPermissions(requireContext())) {
 - 模拟器 `adb screencap` 在系统授权返回后可能残留菜单图像，`uiautomator dump` 已确认 `menu_panel` 为 `GONE`，点击残影不触发任何动作；属于模拟器截图/合成层问题，不是页面真实状态。
 - 详细记录见 `docs/fix_viewer_actions.md`。
 
+## 14. 2026-12-08 视频预览自动播放与控制条
+
+### 结构
+
+- `item_viewer_page.xml` 从单 `ImageView` 改为 `FrameLayout`：
+  - `viewer_image` 图片页；
+  - `video_player`（`androidx.media3.ui.PlayerView`，`use_controller=false`，`resize_mode=fit`）；
+  - `video_controls` 底部渐变控制条，含 `video_seek`、`video_current_time`、`video_total_time`；
+  - `video_play_pause` 72dp 居中圆形播放/暂停按钮。
+- 图片页隐藏视频控件；视频页隐藏 `viewer_image`。
+
+### 播放逻辑
+
+- `ViewerPagerAdapter` 每个视频页持有独立 `ExoPlayer`，只有当前 ViewPager2 选中页播放。
+- `onViewAttachedToWindow` 恢复、`onViewDetachedFromWindow` 暂停、`onViewRecycled` 释放；`ImageViewerFragment.onDestroyView()` 调 `releaseAll()`。
+- `onPageSelected` 用 `PAYLOAD_PLAY` / `PAYLOAD_PAUSE` 只切换播放状态，不整页重绑。
+- `setActivePosition()` 用 `RecyclerView.post()` 延后一帧，避免滚动回调内 `notifyItemChanged` 触发 `Cannot call this method in a scroll callback`。
+- `onResume` / `onPause` 调 `setResumed()`；用户手动暂停的页面恢复时不会被强制播放。
+- 播放结束显示播放图标；点击中心按钮先 `seekTo(0)` 再播放。
+- `SeekBar.max=1000`，拖动时只更新时间文本，松手 `seekTo`；播放中每 250ms 刷新进度。
+- 时间格式复用 `DateUtils.formatDuration()`，显示如 `0:05 / 0:08`。
+- 控制条监听系统栏 inset，底部追加导航栏高度。
+
+### Lint
+
+Media3 的 `@UnstableApi` 在 Adapter 类内部用 `@OptIn(UnstableApi::class)` 消化；若直接标 `@UnstableApi`，所有调用方都会被 Lint 判 `UnsafeOptInUsageError`。
+
+### 验证
+
+- `:app:assembleDebug`、`:app:testDebugUnitTest`、`:app:lintDebug` 均通过。
+- Pixel_4 / Android 16：打开 8 秒视频自动播放 `0:02 / 0:08`；结束 `0:08 / 0:08`；中心按钮重播；拖动到 `0:05 / 0:08`；滑到下一张再回来自动继续 `0:03 / 0:08`。
+- 截图：`build/video_player_8s.png`、`build/video_player_paused.png`、`build/video_player_replay.png`、`build/video_player_seek.png`、`build/video_back_autoplay.png`、`build/video_player_final.png`。
+- 测试片由静态截图生成，画面里的“照片详情”对话框是视频内容，不是 App UI。
+- 详细记录见 `docs/fix_video_player.md`。
+

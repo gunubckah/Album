@@ -1,8 +1,40 @@
 # 相册 App 需求实现进度
 
-> 最后更新：2026-12-08（权限、返回空白、顶部避让、主题、预览页、相册卡片比例与预览页操作菜单）
+> 最后更新：2026-12-08（权限、返回空白、顶部避让、主题、预览页、相册卡片比例、预览页操作菜单与视频播放）
 
 > **2026-12-07 校准说明**：下方原有表格把“类/布局骨架存在”较多地记成了 ✅。本次实际构建、安装、启动和页面点击验证后，发现部分能力仍不可用。请优先阅读本节；旧表仅保留为早期规划记录。
+
+## 0.7 2026-12-08 视频预览自动播放与控制条
+
+### 需求
+
+打开视频详情页即自动播放，中心播放/暂停，底部进度条、当前时间与总时长，并支持拖动和重播。
+
+### 修改
+
+- `item_viewer_page.xml` 改为 `FrameLayout`：`viewer_image` + Media3 `PlayerView` + 底部控制条 + 72dp 中心播放按钮。
+- `ViewerPagerAdapter` 每个视频页持有独立 `ExoPlayer`：
+  - 仅当前选中页播放；
+  - `onViewAttachedToWindow` 恢复、`onViewDetachedFromWindow` 暂停、`onViewRecycled` 释放；
+  - 切页使用 `PAYLOAD_PLAY` / `PAYLOAD_PAUSE`，不整页重绑；
+  - `setActivePosition()` 用 `RecyclerView.post()` 延后一帧，避免 `onPageSelected` 处于滚动回调时 `notifyItemChanged` 触发 `Cannot call this method in a scroll callback`。
+- 中心按钮：播放中暂停；暂停/结束后播放；`STATE_ENDED` 时先 `seekTo(0)` 重播。
+- 进度条：`max=1000`，拖动时只更新时间文本，松手 `seekTo`；播放中每 250ms 刷新。
+- 时间显示：`video_current_time` / `video_total_time`，复用 `DateUtils.formatDuration()`。
+- 底部控制条监听系统栏 inset，追加导航栏高度。
+- `ImageViewerFragment`：`onPageSelected` 设活动页；`onResume` 恢复；`onPause` 暂停；`onDestroyView` 释放全部播放器。
+- Adapter 使用 `@OptIn(UnstableApi::class)` 内部消化 Media3 opt-in，修复 Lint 的 14 个 `UnsafeOptInUsageError`。
+- 新增 `bg_video_play_button`、`bg_video_controls`、`ic_play_arrow`、`ic_pause` 及 `viewer_play`、`viewer_pause`、`viewer_video_error`。
+
+### 验证
+
+- `:app:assembleDebug`、`:app:testDebugUnitTest`、`:app:lintDebug` 均通过。
+- Pixel_4 / Android 16：打开 8 秒视频自动播放，`0:02 / 0:08`；播放结束 `0:08 / 0:08`；点击中心按钮从 0 重播；暂停后拖动到 `0:05 / 0:08`；滑到下一张再滑回自动继续 `0:03 / 0:08`；滑页 logcat 无 RecyclerView 滚动回调告警。
+- 截图：`build/video_player_8s.png`、`build/video_player_paused.png`、`build/video_player_replay.png`、`build/video_player_seek.png`、`build/video_back_autoplay.png`、`build/video_player_final.png`。
+- 测试视频为静态截图生成的 8 秒 H.264，画面里的“照片详情”对话框属于视频内容，不是 App UI。
+- 详细记录见 `docs/fix_video_player.md`。
+
+---
 
 ## 0.6 2026-12-08 预览页右上角操作菜单（分享 / 详情 / 删除）
 
@@ -271,11 +303,11 @@ Navigation 在页面往返时销毁 Fragment 的 View，但保留 Fragment 实�
 
 | 需求编号 | 描述 | 状态 | 备注 |
 |---------|------|------|------|
-| REQ-501 | 内嵌播放视频（Media3） | 🔧 | Media3 依赖已引入，`VideoPlayerFragment` 待实现 |
-| REQ-502 | 播放控制 | 🔧 | Media3 PlayerView 自带控件，需接入 |
+| REQ-501 | 内嵌播放视频（Media3） | ✅ | 预览页 `PlayerView` + 每页独立 `ExoPlayer`，打开视频自动播放 |
+| REQ-502 | 播放控制 | ✅ | 中心播放/暂停、底部进度条拖动、当前时间/总时长 |
 | REQ-503 | 手势调节音量/亮度 | ❌ | 待实现自定义手势检测 |
 | REQ-504 | 全屏/竖屏切换 | ❌ | 待实现 |
-| REQ-505 | 播放完毕返回封面 | ❌ | 待实现播放完成回调 |
+| REQ-505 | 播放完毕返回封面 | 🔧 | 结束后停在末帧并显示播放按钮，点击从头重播；未自动切回封面 |
 
 ### 1.6 文件操作
 
@@ -402,10 +434,10 @@ Navigation 在页面往返时销毁 Fragment 的 View，但保留 Fragment 实�
 
 | 分类 | 总数 | ✅ 完成 | 🔧 部分 | ❌ 未实现 |
 |------|------|--------|--------|----------|
-| 基本功能 | 34 | 24 | 6 | 4 |
+| 基本功能 | 34 | 26 | 4 | 4 |
 | 扩展功能 | 24 | 7 | 2 | 15 |
 | 非功能性 | 9 | 2 | 5 | 2 |
-| **合计** | **67** | **33** | **13** | **21** |
+| **合计** | **67** | **35** | **11** | **21** |
 
 ---
 
