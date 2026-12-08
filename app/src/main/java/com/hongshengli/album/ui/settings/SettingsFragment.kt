@@ -13,6 +13,8 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.fragment.findNavController
 import com.hongshengli.album.R
 import com.hongshengli.album.databinding.FragmentSettingsBinding
+import com.hongshengli.album.ui.common.ThemeMode
+import com.hongshengli.album.ui.common.applyTopSystemBarPadding
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 
@@ -23,6 +25,12 @@ class SettingsFragment : Fragment() {
     private val binding get() = _binding!!
 
     private val viewModel: SettingsViewModel by viewModels()
+
+    /**
+     * 代码同步 RadioGroup 选中状态时，不能反过来触发主题切换，
+     * 否则 Activity 重建后会再次 setDefaultNightMode，造成明暗来回闪烁。
+     */
+    private var isSyncingThemeSelection = false
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -36,6 +44,7 @@ class SettingsFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
+        binding.root.applyTopSystemBarPadding()
         setupThemeRadio()
         setupColumnsRadio()
         setupTrashButton()
@@ -44,10 +53,12 @@ class SettingsFragment : Fragment() {
 
     private fun setupThemeRadio() {
         binding.themeRadioGroup.setOnCheckedChangeListener { _, checkedId ->
+            if (isSyncingThemeSelection) return@setOnCheckedChangeListener
+
             val mode = when (checkedId) {
-                R.id.radio_light -> "light"
-                R.id.radio_dark -> "dark"
-                else -> "system"
+                R.id.radio_light -> ThemeMode.LIGHT
+                R.id.radio_dark -> ThemeMode.DARK
+                else -> ThemeMode.SYSTEM
             }
             viewModel.setThemeMode(mode)
             applyTheme(mode)
@@ -77,11 +88,18 @@ class SettingsFragment : Fragment() {
                 launch {
                     viewModel.themeMode.collect { mode ->
                         val radioId = when (mode) {
-                            "light" -> R.id.radio_light
-                            "dark" -> R.id.radio_dark
+                            ThemeMode.LIGHT -> R.id.radio_light
+                            ThemeMode.DARK -> R.id.radio_dark
                             else -> R.id.radio_system
                         }
-                        binding.themeRadioGroup.check(radioId)
+                        if (binding.themeRadioGroup.checkedRadioButtonId != radioId) {
+                            isSyncingThemeSelection = true
+                            try {
+                                binding.themeRadioGroup.check(radioId)
+                            } finally {
+                                isSyncingThemeSelection = false
+                            }
+                        }
                     }
                 }
                 launch {
@@ -99,11 +117,8 @@ class SettingsFragment : Fragment() {
     }
 
     private fun applyTheme(mode: String) {
-        val nightMode = when (mode) {
-            "light" -> AppCompatDelegate.MODE_NIGHT_NO
-            "dark" -> AppCompatDelegate.MODE_NIGHT_YES
-            else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
-        }
+        val nightMode = ThemeMode.toNightMode(mode)
+        if (AppCompatDelegate.getDefaultNightMode() == nightMode) return
         AppCompatDelegate.setDefaultNightMode(nightMode)
     }
 

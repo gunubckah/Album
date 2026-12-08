@@ -92,6 +92,8 @@ com.hongshengli.album
 - 相册首页和媒体网格页标题已做顶部系统栏避让；媒体网格项为 1:1 正方形。
 - 首次安装未授权时不再空白：进入相册自动拉起系统权限面板，用户拒绝后才展示授权卡片和对话框；Android 14 的“仅选择部分照片”也能进入首页并显示已选媒体。
 - 相册首页在 Tab 切换、进入预览后返回时不再空白：`AlbumListFragment.onDestroyView()` 重置 `contentInitialized` 并取消 `stateJob`，下次创建 View 时重新绑定 adapter 和状态订阅。
+- 时间线、搜索、设置页已补 `applyTopSystemBarPadding()`，标题和搜索框不再贴状态栏。
+- 深色模式切换不再闪烁：设置页程序化 `check()` 通过 `isSyncingThemeSelection` 屏蔽监听器，`applyTheme()` 跳过相同模式；`AlbumApplication` 启动时从 DataStore 恢复主题，进程重启后仍保持深色。
 - 点击相册能进入媒体网格，图片缩略图可加载。
 - 设置页主题/列数/回收站入口布局存在。
 - 搜索页有输入框、防抖查询和空状态逻辑。
@@ -103,6 +105,8 @@ com.hongshengli.album
 |---|---|---|
 | P0 | ~~首次安装未授权时相册页空白~~ | 已于 2026-12-08 修复：无权限时先自动申请系统权限，拒绝后才展示授权卡片和对话框；详见 `docs/fix_blank_home.md`。 |
 | P0 | ~~切换 Tab 或预览返回后相册首页空白~~ | 已于 2026-12-08 修复：`onDestroyView()` 重置 `contentInitialized` 并取消 `stateJob`，View 重建后重新绑定 adapter/订阅；详见 `docs/fix_home_blank_after_return.md`。 |
+| P1 | ~~时间线/搜索顶部标题贴近状态栏~~ | 已于 2026-12-08 修复：两个 Fragment 补充 `applyTopSystemBarPadding()`，设置页同步处理；详见 `docs/fix_insets_dark_theme.md`。 |
+| P1 | ~~深色模式切换时整页闪烁~~ | 已于 2026-12-08 修复：屏蔽程序化 RadioGroup 选中回调，跳过相同夜间模式；Application 启动恢复持久化主题；详见 `docs/fix_insets_dark_theme.md`。 |
 | P0 | 图片查看器没有图片 | `ImageViewerFragment` 未创建/绑定 `PagerAdapter`，只设置了关闭按钮和沉浸模式；进入后是黑屏。 |
 | P0 | Android 11+ 删除无效果 | `MediaRepositoryImpl.moveToTrash()` 的 `SDK >= R` 分支只有注释，没有 `createTrashRequest`；`deleteSelected()` 也只调用 `moveToTrash()`。 |
 | P1 | 网格列数设置未生效 | 设置页能保存 `gridColumns`，但 `MediaGridFragment` 固定使用 3 列，未读取设置。 |

@@ -1,6 +1,6 @@
 # 相册 App 需求实现进度
 
-> 最后更新：2026-12-08（权限循环与返回空白修复）
+> 最后更新：2026-12-08（权限、返回空白、顶部避让与主题修复）
 
 > **2026-12-07 校准说明**：下方原有表格把“类/布局骨架存在”较多地记成了 ✅。本次实际构建、安装、启动和页面点击验证后，发现部分能力仍不可用。请优先阅读本节；旧表仅保留为早期规划记录。
 
@@ -53,6 +53,32 @@ Navigation 在页面往返时销毁 Fragment 的 View，但保留 Fragment 实�
 
 ---
 
+## 0.3 2026-12-08 时间线/搜索顶部避让与深色模式闪烁修复
+
+### 现象
+
+- 时间线页面标题、搜索页搜索框距离状态栏过近。
+- 设置页切换深色模式后，整页在明暗之间来回闪烁。
+
+### 根因
+
+- `TimelineFragment`、`SearchFragment`、`SettingsFragment` 没有调用 `applyTopSystemBarPadding()`，edge-to-edge 下内容直接绘制到状态栏区域。
+- `SettingsFragment` 的 RadioGroup 状态回填会触发 `OnCheckedChangeListener`，监听器再次持久化并调用 `setDefaultNightMode()`；Activity 重建后 `stateIn` 先发出默认 `"system"`，再发出 DataStore 的 `"dark"`，形成 `system ↔ dark` 反复重建。
+
+### 修复
+
+- 三个 Fragment 的根布局统一调用 `applyTopSystemBarPadding()`。
+- 增加 `isSyncingThemeSelection`，程序化 `check()` 时屏蔽监听器；`applyTheme()` 比较当前夜间模式，相同则直接返回。
+- 新增 `ThemeMode` 映射；`AlbumApplication.onCreate()` 启动时读取 DataStore 并恢复主题，修复重启后深色丢失。
+
+### 验证
+
+- `:app:assembleDebug`、`:app:testDebugUnitTest`、`:app:lintDebug` 均通过。
+- Pixel_4 / Android 16：时间线标题、搜索框、设置标题均已避开状态栏；深色/浅色切换连续截图稳定；深色模式 force-stop 后重启仍为深色。
+- 详细记录见 `docs/fix_insets_dark_theme.md`。
+
+---
+
 ## 0.1 2026-12-07 校准结论
 
 ### 已修复
@@ -81,6 +107,8 @@ Navigation 在页面往返时销毁 Fragment 的 View，但保留 Fragment 实�
 |---|---|---|
 | ~~P0~~ | ~~首次安装未授权空白~~ | 已于 2026-12-08 修复：首次无权限自动申请系统权限，拒绝后才展示占位卡片/对话框；见 `docs/fix_blank_home.md`。 |
 | ~~P0~~ | ~~切换 Tab / 预览返回后首页空白~~ | 已于 2026-12-08 修复：`onDestroyView()` 重置 `contentInitialized` 并取消 `stateJob`，View 重建后重新绑定；见 `docs/fix_home_blank_after_return.md`。 |
+| ~~P1~~ | ~~时间线/搜索顶部贴近状态栏~~ | 已于 2026-12-08 修复：补 `applyTopSystemBarPadding()`；见 `docs/fix_insets_dark_theme.md`。 |
+| ~~P1~~ | ~~深色模式切换整页闪烁~~ | 已于 2026-12-08 修复：屏蔽程序化 RadioGroup 回调、跳过相同夜间模式，并在 Application 启动恢复主题；见 `docs/fix_insets_dark_theme.md`。 |
 | P0 | 图片查看器黑屏 | `ImageViewerFragment` 没有创建/绑定 `PagerAdapter`。 |
 | P0 | Android 11+ 删除无效 | `moveToTrash()` 的 `SDK >= R` 分支为空；`deleteSelected()` 只调用它。 |
 | P1 | 列数设置不生效 | 设置保存了 `gridColumns`，网格仍固定 3 列；相册列表固定 2 列。 |

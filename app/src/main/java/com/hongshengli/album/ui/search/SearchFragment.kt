@@ -13,6 +13,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.GridLayoutManager
 import com.hongshengli.album.databinding.FragmentSearchBinding
 import com.hongshengli.album.ui.common.UiState
+import com.hongshengli.album.ui.common.applyTopSystemBarPadding
 import com.hongshengli.album.ui.media.adapter.MediaGridAdapter
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
@@ -38,6 +39,7 @@ class SearchFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
+        binding.root.applyTopSystemBarPadding()
         setupRecyclerView()
         setupSearch()
         observeState()
