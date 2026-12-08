@@ -1,10 +1,36 @@
 # 相册 App 需求实现进度
 
-> 最后更新：2026-12-07（校准）
+> 最后更新：2026-12-08（空白首页修复）
 
 > **2026-12-07 校准说明**：下方原有表格把“类/布局骨架存在”较多地记成了 ✅。本次实际构建、安装、启动和页面点击验证后，发现部分能力仍不可用。请优先阅读本节；旧表仅保留为早期规划记录。
 
-## 0. 2026-12-07 校准结论
+## 0. 2026-12-08 空白首页修复
+
+### 现象
+
+进入相册首页后只有“相册”标题和底部导航，正文空白，没有“暂无相册”或加载提示。
+
+### 根因
+
+`AlbumListFragment.onViewCreated()` 在无媒体权限时直接 `return`，跳过了 `setupRecyclerView()`、`observeState()`、`loadAlbums()` 和 `emptyText` 展示，也没有发起系统权限请求。页面只剩静态 Toolbar + BottomNavigation，所以表现为纯空白。`fragment_permission.xml` 存在但未接入导航，不会自动显示。
+
+### 修复
+
+- `PermissionHelper.hasMediaAccess()` 识别 Android 14 `READ_MEDIA_VISUAL_USER_SELECTED`，兼容“仅选择部分照片”。
+- Manifest 声明 `READ_MEDIA_VISUAL_USER_SELECTED`。
+- `AlbumListFragment` 增加系统权限 launcher：首次无权限自动拉起系统权限面板；已申请过则只显示占位卡片；系统回调仍未授权时展示对话框；卡片和对话框根据 `shouldShowRequestPermissionRationale()` 动态分流，可申请时“授予权限”，系统不再询问时只提供“前往设置”，避免在设置中撤销权限后反复弹 App 对话框。
+- `onResume()` 处理从设置返回后的结果；权限被撤销时 `resetContentForPermissionLoss()` 清空旧列表和订阅，再显示授权卡片；重新授权后恢复列表。
+- `AlbumListViewModel` 不再在 `init` 自动加载，改由 Fragment 在权限通过后调用；`loadAlbums()` 增加 `loadJob` 取消上一次任务，避免重复 collector。
+
+### 验证
+
+- `:app:assembleDebug`、`:app:testDebugUnitTest`、`:app:lintDebug` 均通过。
+- Pixel_4 / Android 16 验证：首次无权限自动弹系统面板；Allow all 后显示“所有照片 1 项”和“MyCamera 1 项”；拒绝后显示对话框和占位卡片；拒绝后切页再回相册只显示卡片，不重复弹系统框；系统设置撤销权限后返回显示“点击此处前往设置”，点击直接进入应用设置，不再循环弹框；重新授权后首页恢复；Allow limited access 选择 1 张照片后首页正常显示。
+- 详细记录见 `docs/fix_blank_home.md`。
+
+---
+
+## 0.1 2026-12-07 校准结论
 
 ### 已修复
 
@@ -30,7 +56,7 @@
 
 | 优先级 | 问题 | 说明 |
 |---|---|---|
-| P0 | 首次安装未授权空白 | `AlbumListFragment` 无权限时直接 `return`；`fragment_permission` 未接入导航。 |
+| ~~P0~~ | ~~首次安装未授权空白~~ | 已于 2026-12-08 修复：首次无权限自动申请系统权限，拒绝后才展示占位卡片/对话框；见 `docs/fix_blank_home.md`。 |
 | P0 | 图片查看器黑屏 | `ImageViewerFragment` 没有创建/绑定 `PagerAdapter`。 |
 | P0 | Android 11+ 删除无效 | `moveToTrash()` 的 `SDK >= R` 分支为空；`deleteSelected()` 只调用它。 |
 | P1 | 列数设置不生效 | 设置保存了 `gridColumns`，网格仍固定 3 列；相册列表固定 2 列。 |
@@ -63,9 +89,9 @@
 
 | 需求编号 | 描述 | 状态 | 备注 |
 |---------|------|------|------|
-| REQ-101 | 根据系统版本动态申请存储权限 | ✅ | `PermissionHelper` 已实现版本判断逻辑；`AndroidManifest.xml` 已声明分版本权限 |
-| REQ-102 | 权限拒绝时友好提示并引导去设置 | ✅ | `fragment_permission.xml` 布局含「授予权限」与「前往设置」按钮；`PermissionHelper.createSettingsIntent()` |
-| REQ-103 | 权限授予后立即加载 | ✅ | `AlbumListFragment` 在 `onViewCreated` 中检查权限后直接加载 |
+| REQ-101 | 根据系统版本动态申请存储权限 | ✅ | `PermissionHelper` 已实现版本判断逻辑；`AndroidManifest.xml` 已声明分版本权限；2026-12-08 起首次进入无权限自动申请 |
+| REQ-102 | 权限拒绝时友好提示并引导去设置 | ✅ | 2026-12-08 起由 `AlbumListFragment` 的占位卡片 + `MaterialAlertDialogBuilder` 提供“授予权限/前往设置”，不再依赖未接入导航的 `fragment_permission.xml` |
+| REQ-103 | 权限授予后立即加载 | ✅ | 2026-12-08 起 `AlbumListFragment.setupContentIfNeeded()` 在授权通过后初始化列表并调用 `loadAlbums()` |
 
 ### 1.2 媒体加载与展示
 

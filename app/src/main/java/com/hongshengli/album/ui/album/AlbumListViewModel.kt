@@ -6,6 +6,7 @@ import com.hongshengli.album.domain.model.Album
 import com.hongshengli.album.domain.usecase.GetAlbumsUseCase
 import com.hongshengli.album.ui.common.UiState
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
@@ -22,13 +23,11 @@ class AlbumListViewModel @Inject constructor(
 
     enum class SortMode { DATE, COUNT }
     private var currentSort = SortMode.DATE
-
-    init {
-        loadAlbums()
-    }
+    private var loadJob: Job? = null
 
     fun loadAlbums() {
-        viewModelScope.launch {
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
             _uiState.value = UiState.Loading
             val flow = when (currentSort) {
                 SortMode.DATE -> getAlbumsUseCase.sortedByDate()

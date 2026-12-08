@@ -1,6 +1,6 @@
 # Album 项目工作手册
 
-> 最后校准：2026-12-07  
+> 最后校准：2026-12-08  
 > 项目路径：`D:\study\program\GitHub\Album`  
 > 包名：`com.hongshengli.album`
 
@@ -90,6 +90,7 @@ com.hongshengli.album
 - 授权媒体权限后，相册列表能读取到 `MyCamera` Bucket，并显示封面、名称、数量。
 - 相册首页固定展示“所有照片”虚拟相册：封面取最新 Bucket 封面，数量为图片+视频总数；点击后以 `bucketId = -1` 打开全部媒体网格。
 - 相册首页和媒体网格页标题已做顶部系统栏避让；媒体网格项为 1:1 正方形。
+- 首次安装未授权时不再空白：进入相册自动拉起系统权限面板，用户拒绝后才展示授权卡片和对话框；Android 14 的“仅选择部分照片”也能进入首页并显示已选媒体。
 - 点击相册能进入媒体网格，图片缩略图可加载。
 - 设置页主题/列数/回收站入口布局存在。
 - 搜索页有输入框、防抖查询和空状态逻辑。
@@ -99,7 +100,7 @@ com.hongshengli.album
 
 | 优先级 | 问题 | 现状 |
 |---|---|---|
-| P0 | 首次安装未授权时相册页空白 | `AlbumListFragment.onViewCreated()` 发现无权限直接 `return`，没有发起请求，也没有跳转权限页；`fragment_permission.xml` 未接入导航图。 |
+| P0 | ~~首次安装未授权时相册页空白~~ | 已于 2026-12-08 修复：无权限时先自动申请系统权限，拒绝后才展示授权卡片和对话框；详见 `docs/fix_blank_home.md`。 |
 | P0 | 图片查看器没有图片 | `ImageViewerFragment` 未创建/绑定 `PagerAdapter`，只设置了关闭按钮和沉浸模式；进入后是黑屏。 |
 | P0 | Android 11+ 删除无效果 | `MediaRepositoryImpl.moveToTrash()` 的 `SDK >= R` 分支只有注释，没有 `createTrashRequest`；`deleteSelected()` 也只调用 `moveToTrash()`。 |
 | P1 | 网格列数设置未生效 | 设置页能保存 `gridColumns`，但 `MediaGridFragment` 固定使用 3 列，未读取设置。 |
@@ -134,7 +135,7 @@ Execution failed for task ':app:kspDebugKotlin'.
 
 ## 7. 后续建议顺序
 
-1. 接通首次启动权限流程：无权限时展示 `fragment_permission` 或直接请求；授权后立即刷新相册。
+1. ~~接通首次启动权限流程~~：已完成，`AlbumListFragment` 首次无权限自动申请，拒绝后展示卡片/对话框，授权后原地刷新；后续只需按真机系统版本复测。
 2. 完成 `ImageViewerFragment`：PagerAdapter、左右滑动、Coil 加载、缩放/双击、沉浸模式退出。
 3. 将设置中的 2/3/4 列接入相册列表和媒体网格；网格项已统一为 1:1。
 4. 打通删除/回收站：Android 11+ `MediaStore.createTrashRequest`，低版本 Room 软删除；恢复和清空要同时处理文件与数据库。
@@ -161,3 +162,61 @@ Execution failed for task ':app:kspDebugKotlin'.
 - `ui/common/InsetsUtils.kt` 提供 `View.applyTopSystemBarPadding()`，相册首页和媒体网格页的根布局已接入，标题不再被状态栏裁切。
 
 验证：Pixel_4 AVD / Android 16 上首页显示“所有照片 1 项”和 `MyCamera 1 项`；点击“所有照片”进入标题为“所有照片”的网格页，缩略图 356×356 正方形显示。
+
+## 10. 2026-12-08 空白首页修复
+
+### 现象
+
+真机截图进入相册首页后只有顶部“相册”标题和底部导航，正文完全空白；没有“暂无相册”或加载提示。
+
+### 根因
+
+`AlbumListFragment.onViewCreated()` 在无媒体权限时直接：
+
+```kotlin
+if (!PermissionHelper.hasPermissions(requireContext())) {
+    return
+}
+```
+
+这行 `return` 发生在 `setupRecyclerView()` 和 `observeState()` 之前，导致：
+
+- RecyclerView 没有设置 LayoutManager 和 Adapter；
+- 没有订阅 `AlbumListViewModel.state`；
+- 没有调用 `loadAlbums()`；
+- 没有展示 `emptyText` 或发起系统权限请求。
+
+所以页面只渲染了静态的 Toolbar 和 BottomNavigation，正文是空的。`fragment_permission.xml` 虽然存在，但没有 Fragment/导航接入，也不会自动出现。
+
+### 修复
+
+- `PermissionHelper.hasMediaAccess()`：Android 14+ 额外识别 `READ_MEDIA_VISUAL_USER_SELECTED`，兼容“仅选择部分照片”。
+- `AndroidManifest.xml` 声明 `READ_MEDIA_VISUAL_USER_SELECTED`。
+- `AlbumListFragment`：
+  - `registerForActivityResult(RequestMultiplePermissions)` 发起系统权限请求；
+  - 首次无权限且 SharedPreferences 中没有申请记录时，自动拉起系统权限面板，不先弹 App 对话框；
+  - 已申请过则只展示提示卡片：可再次申请时文案为“点击此处授予权限”，系统已标记“不再询问”时为“点击此处前往设置”；
+  - 系统回调仍未授权时再弹 `MaterialAlertDialogBuilder`，按钮根据 `shouldShowRequestPermissionRationale()` 动态变化：
+    - 可申请：正面“授予权限”重新拉起系统面板，负面“前往设置”；
+    - 不可申请（例如在系统设置中关闭权限）：正面“前往设置”，负面“取消”，不再调用无效的 `requestPermissions()`；
+  - 卡片点击同样分流：有 rationale 时重新申请，无 rationale 时直接打开应用设置页；
+  - 权限授予后 `setupContentIfNeeded()` 原地初始化 RecyclerView、订阅状态并加载相册；
+  - `onResume()` 检查从系统设置返回后的授权结果；若权限被撤销，`resetContentForPermissionLoss()` 取消 `stateJob`、清空 adapter 并隐藏旧列表，再显示授权卡片；
+  - `permissionRequestInFlight` 防止权限面板显示期间重复处理；`onDestroyView()` 关闭并释放对话框。
+- `AlbumListViewModel` 移除 `init { loadAlbums() }`，改由 Fragment 在权限通过后调用；增加 `loadJob`，重复加载前取消上一次 Job，避免多次授权/返回累积 collector。
+
+### 验证
+
+- `:app:assembleDebug`、`:app:testDebugUnitTest`、`:app:lintDebug` 均通过。
+- Pixel_4 AVD / Android 16：
+  - 撤销全部媒体权限后启动：自动弹出系统权限面板；
+  - 系统面板“Allow all”：首页显示“所有照片 1 项”和“MyCamera 1 项”；
+  - “Don't allow”：回到 App 后显示权限对话框和占位卡片，不再空白；
+  - 拒绝后切到时间线再回相册：只显示占位卡片，不重复弹系统框；
+  - 授权后在系统设置中关闭“Photos and videos”再返回：首页清空旧内容并显示“点击此处前往设置”（Android 16 首次撤销后仍可申请时会显示“点击此处授予权限”并正常拉起系统面板）；
+  - 再次拒绝后点击卡片：直接打开应用设置页，不再出现“App 对话框 → 系统无响应 → denied → App 对话框”的循环；
+  - “Allow limited access”并选择 1 张照片：`READ_MEDIA_VISUAL_USER_SELECTED=granted`，首页正常显示该照片所属相册和“所有照片 1 项”。
+
+截图：`build/album_auto_permission_prompt.png`、`build/album_auto_permission_denied.png`、`build/album_auto_permission_card.png`、`build/album_auto_permission_granted.png`、`build/album_auto_permission_reentry.png`、`build/album_after_settings_revoke.png`、`build/album_revoke_permanent_card.png`、`build/album_revoke_open_settings.png`。
+
+详细记录见 `docs/fix_blank_home.md`。
