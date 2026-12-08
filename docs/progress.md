@@ -1,8 +1,34 @@
 # 相册 App 需求实现进度
 
-> 最后更新：2026-12-08（权限、返回空白、顶部避让、主题与预览页修复）
+> 最后更新：2026-12-08（权限、返回空白、顶部避让、主题、预览页与相册卡片比例修复）
 
 > **2026-12-07 校准说明**：下方原有表格把“类/布局骨架存在”较多地记成了 ✅。本次实际构建、安装、启动和页面点击验证后，发现部分能力仍不可用。请优先阅读本节；旧表仅保留为早期规划记录。
+
+## 0.5 2026-12-08 相册首页卡片连续返回后被拉长修复
+
+### 现象
+
+“相册首页 → 所有照片 → 点击缩略图进入预览 → 连续返回首页”后，两张相册卡片的封面从方形变成竖长条，文件数量区域同时被拉高。
+
+### 根因
+
+`item_album.xml` 的 `CardView > LinearLayout(wrap_content)` 中，封面 `ImageView` 使用 `height=0dp + weight=1`。权重子项位于 `wrap_content` 父布局内，首次测量拿不到高度，只按 `minHeight` 显示；预览返回后 RecyclerView 重新测量，权重子项拿到剩余高度，卡片被撑长。
+
+### 修复
+
+- 根布局改为 `ConstraintLayout`，高度 `wrap_content`；
+- 封面宽高改为 `0dp`，约束左右和顶部，并用 `layout_constraintDimensionRatio="1:1"` 固定为正方形；
+- 文字区约束在封面下方，高度 `wrap_content`；
+- 删除 `layout_weight` 和固定 `minHeight`。
+
+### 验证
+
+- `:app:assembleDebug`、`:app:testDebugUnitTest`、`:app:lintDebug` 均通过。
+- Pixel_4 / Android 16：封面稳定为 496×496，卡片高度 647px；走完“所有照片 → 预览 → 连续返回”并额外重复两轮，尺寸不变。
+- 截图：`build/album_card_fixed_after_back.png`、`build/album_card_fixed_repeat.png`；修复前对照 `build/album_stretch_after_back.png`。
+- 详细记录见 `docs/fix_album_card_stretch.md`。
+
+---
 
 ## 0.4 2026-12-08 照片预览页黑屏/闪烁与缩放转场修复
 
@@ -141,6 +167,7 @@ Navigation 在页面往返时销毁 Fragment 的 View，但保留 Fragment 实�
 | ~~P1~~ | ~~时间线/搜索顶部贴近状态栏~~ | 已于 2026-12-08 修复：补 `applyTopSystemBarPadding()`；见 `docs/fix_insets_dark_theme.md`。 |
 | ~~P1~~ | ~~深色模式切换整页闪烁~~ | 已于 2026-12-08 修复：屏蔽程序化 RadioGroup 回调、跳过相同夜间模式，并在 Application 启动恢复主题；见 `docs/fix_insets_dark_theme.md`。 |
 | ~~P0~~ | ~~图片查看器黑屏~~ | 已于 2026-12-08 修复：补齐 `ViewerViewModel` 查询、`ViewerPagerAdapter` 和 Coil 加载，并加首帧占位/缩放转场；见 `docs/fix_viewer_zoom.md`。 |
+| ~~P1~~ | ~~相册首页卡片连续返回后被拉长~~ | 已于 2026-12-08 修复：`item_album.xml` 改为 ConstraintLayout + 1:1 封面，移除 `height=0dp + weight=1`；见 `docs/fix_album_card_stretch.md`。 |
 | P0 | Android 11+ 删除无效 | `moveToTrash()` 的 `SDK >= R` 分支为空；`deleteSelected()` 只调用它。 |
 | P1 | 列数设置不生效 | 设置保存了 `gridColumns`，网格仍固定 3 列；相册列表固定 2 列。 |
 | P1 | 搜索/时间线点击无动作 | 两处 `MediaGridAdapter` 的 `onClick` 都是空实现。 |

@@ -252,3 +252,23 @@ if (!PermissionHelper.hasPermissions(requireContext())) {
 - Pixel_4 / Android 16：点击 `MyCamera` 缩略图首帧即显示照片；5 倍动画速度下可见缩放中间帧；预览页标题 `1 / 1` 避开状态栏；返回网格无标题重叠、无空白。
 - 截图：`build/viewer_zoom_final_open1.png`、`build/viewer_zoom_final_open3.png`、`build/viewer_zoom_final_back.png`、`build/viewer_zoom_slow1.png`；修复前黑屏对照 `build/viewer_before_open1.png`、`build/viewer_before_open3.png`。
 - 详细记录见 `docs/fix_viewer_zoom.md`。
+
+## 12. 2026-12-08 相册首页卡片连续返回后被拉长修复
+
+### 根因
+
+`item_album.xml` 原为 `CardView > LinearLayout(wrap_content)`，封面 `ImageView` 使用 `height=0dp + layout_weight=1`。权重子项放在 `wrap_content` 父布局内，首次测量只按 `minHeight` 得到高度；从预览页返回后 RecyclerView 重新测量，权重子项拿到剩余高度，卡片被纵向撑长。
+
+### 修复
+
+- 根布局改为 `ConstraintLayout`，`layout_height="wrap_content"`；
+- `album_cover` 宽高改为 `0dp`，约束左右和顶部，并设置 `layout_constraintDimensionRatio="1:1"`；
+- `album_info` 约束在封面下方，高度 `wrap_content`；
+- 删除 `layout_weight` 和固定 `minHeight`。
+
+### 验证
+
+- `:app:assembleDebug`、`:app:testDebugUnitTest`、`:app:lintDebug` 均通过。
+- Pixel_4 / Android 16：封面稳定 496×496，卡片 647px；走完“所有照片 → 预览 → 连续返回”并重复两轮，尺寸不变。
+- 截图：`build/album_card_fixed_after_back.png`、`build/album_card_fixed_repeat.png`；修复前见 `build/album_stretch_after_back.png`。
+- 详细记录见 `docs/fix_album_card_stretch.md`。
